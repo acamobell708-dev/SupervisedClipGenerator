@@ -1,4 +1,5 @@
-import { validateClipTitle, buildTitleAss } from '../domain/clipTitle.js';
+import { validateClipTitle, buildTitleAss, titleAreaHeight } from '../domain/clipTitle.js';
+import { matchingFfprobePath } from './tapeSlowdownService.js';
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -99,11 +100,12 @@ export function runExportProcess(binary, args, { cwd, signal, timeoutMs = 180_00
 }
 
 export class ClipDownloadService {
-  constructor({ binary = 'yt-dlp', ffmpegPath = 'ffmpeg', subtitleService, tapeService, shortsService, lowerVideoLibrary, backgroundMusicService, run = runExportProcess, tempRoot = tmpdir() } = {}) {
+  constructor({ binary = 'yt-dlp', ffmpegPath = 'ffmpeg', ffprobePath, subtitleService, tapeService, shortsService, lowerVideoLibrary, backgroundMusicService, run = runExportProcess, tempRoot = tmpdir() } = {}) {
     this.binary = binary;
     // yt-dlp expects --ffmpeg-location to be an existing path, not a PATH command.
     this.ffmpegPath = /^ffmpeg(?:\.exe)?$/i.test(ffmpegPath) ? ffmpegPath : path.resolve(ffmpegPath);
     this.run = run;
+    this.ffprobePath = ffprobePath || matchingFfprobePath(this.ffmpegPath);
     this.subtitleService = subtitleService;
     this.tapeService = tapeService;
     this.shortsService = shortsService;
@@ -155,7 +157,19 @@ export class ClipDownloadService {
       if (file.size > 50 * 1024 * 1024) {
         throw new AppError('The test clip exceeds the 50 MB download limit.', 413, 'CLIP_TOO_LARGE');
       }
-      if (title) await writeFile(path.join(directory, 'title.ass'), buildTitleAss(title), 'utf8');
+      if (title) {
+        let areaHeight = 160;
+        try {
+          const output = await this.run(this.ffprobePath, ['-v', 'error', '-select_streams', 'v:0',
+            '-show_entries', 'stream=width,height', '-of', 'json', filePath], {signal, captureStdout: true, timeoutMs: 10000});
+          const video = JSON.parse(output).streams?.[0];
+          areaHeight = titleAreaHeight(Number(video?.width), Number(video?.height), lowerVideo);
+        } catch (error) {
+          if (signal?.aborted || error.code === 'DOWNLOAD_CANCELLED') throw error;
+          // The reserved 160px band always fits, even if dimensions cannot be inspected.
+        }
+        await writeFile(path.join(directory, 'title.ass'), buildTitleAss(title, {areaHeight}), 'utf8');
+      }
       const cacheKey = JSON.stringify([videoId, startSeconds, endSeconds]);
       let lower, tapePlan;
       if (tapeSlowdown) {

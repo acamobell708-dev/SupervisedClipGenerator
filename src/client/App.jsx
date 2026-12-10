@@ -7,6 +7,7 @@ import { EndingChecks } from './endingChecks.js';
 import { CommentUpdates } from './commentUpdates.js';
 import { fetchClipBlob, prepareApprovedDownload } from './batchDownloads.js';
 import { LOWER_VIDEO_CATEGORIES } from '../domain/lowerVideos.js';
+import { AI_LIMITS } from '../ai/limits.js';
 import { validateClipTitle } from '../domain/clipTitle.js';
 import { DEFAULT_CLIP_SECONDS } from '../domain/clipDuration.js';
 
@@ -92,7 +93,7 @@ export function App() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Unable to load background music.');
       const count = data.tracks.length;
-      setMusicStatus(`${count ? `${count} MP3 track${count === 1 ? '' : 's'} · Starts at 0:12 · 15% volume beneath original audio.` : 'Add MP3s to docs/music, then refresh.'}${data.warnings?.length ? ` ${data.warnings.length} unreadable file(s) skipped.` : ''}`);
+      setMusicStatus(`${count ? `${count} MP3 track${count === 1 ? '' : 's'} · Starts at 0:12 · 36% music volume throughout · Final fade-out.` : 'Add MP3s to docs/music, then refresh.'}${data.warnings?.length ? ` ${data.warnings.length} unreadable file(s) skipped.` : ''}`);
     } catch (err) {if (err.name !== 'AbortError') setMusicStatus(err.message);}
     finally {if (!signal?.aborted) setMusicLoading(false);}
   }
@@ -304,6 +305,7 @@ export function App() {
                 {libraryStatus && <p className="lower-video-status" role="status">{libraryStatus}</p>}
               </div>
               <label className="export-option" title="Generate a short title on approval from comment text or the local clip transcript; requires OPENAI_API_KEY and Shorts layout"><input type="checkbox" checked={aiTitles} disabled={download.busy} onChange={event => changeAiTitles(event.target.checked)}/><span>AI titles · on approval · Shorts</span></label>
+              <p className="ai-budget-note">GPT-5.4 · Titles: aim ≤{AI_LIMITS.titleTargetTokens}, max {AI_LIMITS.titleTokens} tokens including input/output. App-wide: {AI_LIMITS.dailyTokens.toLocaleString('en-GB')} tokens/day, resets 00:00 UTC. Includes future AI tasks using the shared client.</p>
               <div className="music-options" role="group" aria-label="Background music options">
                 <label className="export-option" title="Play a randomly chosen MP3 from its 12-second mark beneath the original audio for each downloaded clip; the YouTube preview is unchanged"><input type="checkbox" checked={backgroundMusic} disabled={download.busy || musicLoading} onChange={event => setBackgroundMusic(event.target.checked)}/><span>Random background music</span></label>
                 <button type="button" className="lower-video-refresh" title="Rescan music folder" aria-label="Refresh background music" disabled={download.busy || musicLoading} onClick={() => loadBackgroundMusic()}>↻</button>

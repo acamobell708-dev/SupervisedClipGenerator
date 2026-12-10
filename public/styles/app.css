@@ -220,3 +220,5 @@ h1,h2,h3{font-family:'Space Grotesk','DM Sans',sans-serif}
 .clip-title-status{display:flex;align-items:center;gap:8px;margin:0;font-size:12px;line-height:1.5;color:#bbb8cb}
 .clip-title-panel--error{border-color:#794454;background:#2b202b}
 .clip-title-panel--error .clip-title-status{color:#f1b4c2}
+
+.ai-budget-note{margin:6px 0 9px;font-size:11px;line-height:1.5;color:#a8adc1}

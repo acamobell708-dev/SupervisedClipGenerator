@@ -5,7 +5,7 @@ import { runExportProcess } from './clipDownloadService.js';
 import { matchingFfprobePath } from './tapeSlowdownService.js';
 import { AppError } from '../utils/AppError.js';
 
-export const BACKGROUND_MUSIC_VOLUME = 0.15;
+export const BACKGROUND_MUSIC_VOLUME = 0.36;
 export const BACKGROUND_MUSIC_START_SECONDS = 12;
 
 export class BackgroundMusicService {
@@ -113,7 +113,8 @@ export class BackgroundMusicService {
       errorForExit: () => new AppError('Could not mix background music. Check the MP3 file or turn Random background music off.', 502, 'MUSIC_MIX_FAILED'),
     });
     return {filePath: path.join(directory, 'clip-music.mp4'),
-      backgroundMusic: {id: track.id, label: track.label, volume: BACKGROUND_MUSIC_VOLUME, startSeconds: BACKGROUND_MUSIC_START_SECONDS, outputDuration: duration,
+      backgroundMusic: {id: track.id, label: track.label, volume: BACKGROUND_MUSIC_VOLUME,
+        startSeconds: BACKGROUND_MUSIC_START_SECONDS, outputDuration: duration,
         ...(tapePlan ? {tapeSlowdown: true} : {})}};
   }
 }

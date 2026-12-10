@@ -86,7 +86,9 @@ for (const hasAudio of [true, false]) {
     assert.equal(args[args.indexOf('-t') + 1], '11.4');
     assert.equal(args[args.indexOf('-stream_loop') + 1], '-1');
     assert.match(graph, /^\[1:a:0\]atrim=start=12,asetpts=PTS-STARTPTS/);
-    assert.match(graph, /volume=0.15.*afade=t=out:st=10.4:d=1/);
+    assert.match(graph, /volume=0\.36,apad/);
+    assert.doesNotMatch(graph, /eval=frame/);
+    assert.match(graph, /afade=t=out:st=10.4:d=1/);
     assert.equal(graph.includes('amix=inputs=2'), hasAudio);
     assert.equal(graph.includes('[0:a:0]'), hasAudio);
     assert.deepEqual(mixed.backgroundMusic, metadata);
@@ -222,5 +224,7 @@ for (const hasAudio of [true, false]) {
     assert.doesNotMatch(args[args.indexOf('-filter_complex') + 1], /atrim=start=12/);
     assert.equal(args[args.indexOf('-c:v') + 1], 'copy');
     assert.equal(result.backgroundMusic.tapeSlowdown, true);
+    assert.equal(result.backgroundMusic.volume, 0.36);
+    assert.doesNotMatch(args[args.indexOf('-filter_complex') + 1], /eval=frame/);
   });
 }

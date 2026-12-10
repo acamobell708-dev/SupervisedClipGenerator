@@ -27,7 +27,7 @@ const tapeService = new TapeSlowdownService({ffmpegPath, ffprobePath: config.ffp
 const shortsService = new ShortsExportService({ffmpegPath});
 const lowerVideoLibrary = new LowerVideoLibrary({directory: config.lowerVideosDirectory, ffmpegPath, ffprobePath: config.ffprobePath});
 const backgroundMusicService = new BackgroundMusicService({directory: config.backgroundMusicDirectory, ffmpegPath, ffprobePath: config.ffprobePath, tapeService});
-const downloadService = new ClipDownloadService({binary: config.ytDlpPath, ffmpegPath, subtitleService, tapeService, shortsService, lowerVideoLibrary, backgroundMusicService});
+const downloadService = new ClipDownloadService({binary: config.ytDlpPath, ffmpegPath, ffprobePath: config.ffprobePath, subtitleService, tapeService, shortsService, lowerVideoLibrary, backgroundMusicService});
 const audioService = new AudioExcerptService({ytDlpClient, binary: config.ytDlpPath, ffmpegPath});
 const logger = timing => console.info(JSON.stringify(timing));
 const smartEndingService = new SmartEndingService({audioService, subtitleService, timeoutMs: config.endingCheckTimeoutMs, logger});

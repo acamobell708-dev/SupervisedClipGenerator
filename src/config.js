@@ -7,7 +7,7 @@ function integerEnv(value, fallback, min, max) {
 }
 
 export const config = Object.freeze({
-  openAIModel: process.env.OPENAI_MODEL?.trim() || 'gpt-5.4-mini',
+  openAIModel: process.env.OPENAI_MODEL?.trim() || 'gpt-5.4',
   port: integerEnv(process.env.PORT, 3000, 1, 65535),
   ytDlpPath: process.env.YT_DLP_PATH?.trim() || 'yt-dlp',
   ffmpegPath: process.env.FFMPEG_PATH?.trim() || 'ffmpeg',

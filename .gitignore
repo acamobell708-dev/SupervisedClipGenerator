@@ -12,3 +12,6 @@ __pycache__/
 # Local video assets
 *.mp4
 docs/music/*.[mM][pP]3
+
+# Persistent AI usage ledger; keep across app restarts
+.local/

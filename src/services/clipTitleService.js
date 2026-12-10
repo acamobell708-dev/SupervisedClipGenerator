@@ -36,7 +36,13 @@ export class ClipTitleService {
       if (!content) throw new AppError('No comment or speech is available for a title. Turn AI titles off for this clip.', 422, 'TITLE_NO_CONTENT');
       const context = videoTitle ? `Video: ${videoTitle}\n${comment ? 'Comment' : 'Transcript'}: ${content}` : content;
       const title = normalizeGeneratedTitle(await this.ai.ask(context, {instructions: TITLE_INSTRUCTIONS,
-        ...AI_MODELS.clipTitle, model: this.model, signal}), content);
+        ...AI_MODELS.clipTitle, model: this.model, signal,
+        shortenInput: current => current.split('\n').map(line => {
+          const match = /^(Video: |Comment: |Transcript: )/u.exec(line);
+          const label = match?.[0] || '';
+          return label + line.slice(label.length, label.length + Math.max(1, Math.floor((line.length - label.length) * 0.65)));
+        }).join('\n'),
+      }), content);
       if (this.cache.size >= 256) this.cache.delete(this.cache.keys().next().value);
       this.cache.set(key, title);
       return title;

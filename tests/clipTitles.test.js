@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { mkdtemp, readFile, writeFile, rmdir, readdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { validateClipTitle, buildTitleAss, normalizeGeneratedTitle } from '../src/domain/clipTitle.js';
+import { validateClipTitle, buildTitleAss, normalizeGeneratedTitle, fitTitleLayout, titleAreaHeight } from '../src/domain/clipTitle.js';
 import { OpenAIClient } from '../src/ai/openAI.js';
 import { LocalSubtitleService } from '../src/services/localSubtitleService.js';
 import { ClipTitleService } from '../src/services/clipTitleService.js';
@@ -30,7 +30,8 @@ test('title checks enforce seven words, character and word width limits, plain t
 });
 
 test('reusable AI wrapper bounds output, disables storage, parses text and hides provider errors', async () => {
-  const ai = new OpenAIClient({apiKey: 'test-key', fetchImpl: async (_url, options) => {
+  const ai = new OpenAIClient({apiKey: 'test-key', budget: {reserve: async () => ({}), settle: async () => {}}, fetchImpl: async (_url, options) => {
+    if (_url.endsWith('/input_tokens')) return Response.json({input_tokens: 20});
     const body = JSON.parse(options.body);
     assert.equal(body.store, false);
     assert.deepEqual(body.reasoning, {effort: 'none'});
@@ -38,11 +39,11 @@ test('reusable AI wrapper bounds output, disables storage, parses text and hides
     assert.equal(body.instructions, 'Only title');
     return Response.json({status: 'completed', output: [{type: 'message', content: [{type: 'output_text', text: title}]}]});
   }});
-  assert.equal(await ai.ask('content', {model: 'gpt-5.4-mini', instructions: 'Only title', reasoningEffort: 'none'}), title);
+  assert.equal(await ai.ask('content', {model: 'gpt-5.4', instructions: 'Only title', reasoningEffort: 'none'}), title);
   assert.throws(() => new OpenAIClient({apiKey: ''}).check(), {code: 'OPENAI_KEY_MISSING'});
-  ai.fetch = async () => Response.json({error: 'secret provider details'}, {status: 429});
+  ai.fetch = async url => url.endsWith('/input_tokens') ? Response.json({input_tokens: 20}) : Response.json({error: 'secret provider details'}, {status: 429});
   await assert.rejects(ai.ask('x'), {code: 'OPENAI_REQUEST_FAILED'});
-  ai.fetch = async () => Response.json({status: 'incomplete'});
+  ai.fetch = async url => url.endsWith('/input_tokens') ? Response.json({input_tokens: 20}) : Response.json({status: 'incomplete'});
   await assert.rejects(ai.ask('x'), {code: 'OPENAI_INCOMPLETE'});
 });
 
@@ -52,7 +53,7 @@ test('comment titles avoid transcription, bound context, validate output and cac
     calls++;
     assert.ok(input.length <= 1200);
     assert.match(options.instructions, /ONLY the title/);
-    assert.equal(options.model, 'gpt-5.4-mini');
+    assert.equal(options.model, 'gpt-5.4');
     assert.equal(options.reasoningEffort, 'none');
     return title;
   }};
@@ -91,7 +92,7 @@ test('download title forces Shorts and prepares a safe overlay before the shared
     run: async (binary, _args, {cwd}) => {if (binary === 'yt-dlp') await writeFile(path.join(cwd, 'clip.mp4'), 'mp4');},
     shortsService: {render: async ({directory, title: enabled}) => {
       assert.equal(enabled, true);
-      assert.match(await readFile(path.join(directory, 'title.ass'), 'utf8'), /This Changed Everything/);
+      assert.match((await readFile(path.join(directory, 'title.ass'), 'utf8')).replaceAll('\\N', ' '), /This Changed Everything/);
       return path.join(directory, 'clip.mp4');
     }},
   });
@@ -181,4 +182,31 @@ test('approval, repeated exports and service restart reuse one transcript and on
   await titles.generate({...selection, endSeconds: 24});
   assert.equal(transcriptions, 2); // Different timings require a different transcript.
   assert.equal(generations, 2);
+});
+
+
+test('export titles grow into available blur and wrap instead of staying capped at 42 pixels', () => {
+  const compact = fitTitleLayout('Apps Exploded After Launch', 160);
+  const roomy = fitTitleLayout('Apps Exploded After Launch', 440);
+  assert.ok(compact.fontSize > 42);
+  assert.ok(roomy.fontSize > compact.fontSize);
+  assert.ok(roomy.lines.length > 1 && roomy.lines.length <= 3);
+  assert.equal(roomy.lines.join(' '), 'Apps Exploded After Launch');
+  assert.ok(roomy.fontSize * roomy.lines.length * 1.25 <= 440 - 48);
+  const ass = buildTitleAss('Apps Exploded After Launch', {areaHeight: 440});
+  assert.match(ass, /\\an5\\pos\(360,220\)/);
+  assert.match(ass, /\\N/);
+});
+
+test('title area follows source geometry and keeps portrait titles inside the reserved blur', () => {
+  assert.equal(titleAreaHeight(720, 1280, true), 160);
+  assert.equal(titleAreaHeight(undefined, undefined), 160);
+  assert.ok(titleAreaHeight(1920, 1080, true) > 200);
+  assert.ok(titleAreaHeight(1920, 1080) > titleAreaHeight(1920, 1080, true));
+  for (const text of ['WOW', 'WWWWWWWWWWWWWWWWWWWW', 'The Most Unexpected Moment Of The Day', '這是一個令人驚訝的時刻']) {
+    const layout = fitTitleLayout(text, 160);
+    assert.ok(layout.fontSize > 0);
+    assert.ok(layout.fontSize * layout.lines.length * 1.25 <= 112);
+    assert.equal(layout.lines.join(' '), text);
+  }
 });
