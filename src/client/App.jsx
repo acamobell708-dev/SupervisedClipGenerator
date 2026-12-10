@@ -7,6 +7,7 @@ import { EndingChecks } from './endingChecks.js';
 import { CommentUpdates } from './commentUpdates.js';
 import { fetchClipBlob, prepareApprovedDownload } from './batchDownloads.js';
 import { LOWER_VIDEO_CATEGORIES } from '../domain/lowerVideos.js';
+import { validateClipTitle } from '../domain/clipTitle.js';
 import { DEFAULT_CLIP_SECONDS } from '../domain/clipDuration.js';
 
 function Symbol({name}) {
@@ -43,6 +44,12 @@ export function App() {
   const [error, setError] = useState('');
   const [selected, setSelected] = useState(null);
   const [approved, setApproved] = useState(new Set());
+  const [aiTitles, setAiTitles] = useState(true);
+  const [titleStates, setTitleStates] = useState({});
+  const titleControllers = useRef(new Map());
+  const titleQueue = useRef(Promise.resolve());
+  const titles = Object.fromEntries(Object.entries(titleStates).filter(([, state]) => state.title).map(([id, state]) => [id, state.title]));
+  const titleBusy = Object.values(titleStates).some(state => state.loading);
   const [smartEnding, setSmartEnding] = useState(true);
   const [subtitles, setSubtitles] = useState(true);
   const [tapeSlowdown, setTapeSlowdown] = useState(true);
@@ -52,6 +59,9 @@ export function App() {
   const [lowerCategories, setLowerCategories] = useState(LOWER_VIDEO_CATEGORIES.map(category => ({...category, videos: []})));
   const [libraryStatus, setLibraryStatus] = useState('Loading videos…');
   const [libraryLoading, setLibraryLoading] = useState(false);
+  const [backgroundMusic, setBackgroundMusic] = useState(true);
+  const [musicStatus, setMusicStatus] = useState('Loading music…');
+  const [musicLoading, setMusicLoading] = useState(false);
   const [download, setDownload] = useState({busy: false, message: '', error: false});
   const downloadController = useRef(null);
   const approvedRef = useRef(approved);
@@ -67,11 +77,25 @@ export function App() {
     setSelected(previous => previous?.id === updated.id ? updated : previous);
   }});
   useEffect(() => () => downloadController.current?.abort(), []);
+  useEffect(() => () => {for (const controller of titleControllers.current.values()) controller.abort();}, []);
   useEffect(() => () => endingChecks.current.reset(), []);
   useEffect(() => () => commentUpdates.current.reset(), []);
   useEffect(() => {if (result?.commentsStatus?.state === 'loading') commentUpdates.current.watch(result.commentsStatus.token, result.video);}, [result?.commentsStatus?.token]);
   useEffect(() => {if (selected && result?.status !== 'demo') endingChecks.current.check(selected);}, [selected?.refinementToken]);
   useEffect(() => {const controller = new AbortController(); loadLowerVideos(controller.signal); return () => controller.abort();}, []);
+  useEffect(() => {const controller = new AbortController(); loadBackgroundMusic(controller.signal); return () => controller.abort();}, []);
+
+  async function loadBackgroundMusic(signal) {
+    setMusicLoading(true);
+    try {
+      const response = await fetch('/api/background-music', {signal});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to load background music.');
+      const count = data.tracks.length;
+      setMusicStatus(`${count ? `${count} MP3 track${count === 1 ? '' : 's'} · Starts at 0:12 · 15% volume beneath original audio.` : 'Add MP3s to docs/music, then refresh.'}${data.warnings?.length ? ` ${data.warnings.length} unreadable file(s) skipped.` : ''}`);
+    } catch (err) {if (err.name !== 'AbortError') setMusicStatus(err.message);}
+    finally {if (!signal?.aborted) setMusicLoading(false);}
+  }
 
   async function loadLowerVideos(signal) {
     setLibraryLoading(true);
@@ -88,16 +112,17 @@ export function App() {
   }
 
   async function downloadClip(clip) {
+    if (titleBusy || (aiTitles && approved.has(clip?.id) && !titles[clip.id])) return;
     if (!result || !clip || needsEndingCheck(clip) || result.status === 'demo' || loading || downloadController.current) return;
     setSelected(clip);
     const selection = {videoId: result.video.id, startSeconds: clip.startSeconds, endSeconds: clip.endSeconds};
     const range = `${formatClipTime(selection.startSeconds)}–${formatClipTime(selection.endSeconds)}`;
     const controller = new AbortController();
     downloadController.current = controller;
-    setDownload({busy: true, message: `Preparing ${range}${subtitles ? ' with local white subtitles' : ' as MP4'}${tapeSlowdown ? ' and tape slowdown' : ''}${shorts ? ' in Shorts 9:16' : ''}…`, error: false});
+    setDownload({busy: true, message: `Preparing ${range}${subtitles ? ' with local white subtitles' : ' as MP4'}${tapeSlowdown ? ' and tape slowdown' : ''}${shorts ? ' in Shorts 9:16' : ''}${backgroundMusic ? ' with random background music' : ''}…`, error: false});
     try {
-      const blob = await fetchClipBlob(selection.videoId, clip, controller.signal, {subtitles, tapeSlowdown, shorts, lowerVideo, lowerVideoId});
-      saveDownload(blob, `test-clip-${selection.videoId}-${selection.startSeconds}-${selection.endSeconds}${subtitles ? '-subtitled' : ''}${tapeSlowdown ? '-tape' : ''}${shorts ? '-shorts' : ''}${lowerVideo ? '-lower' : ''}.mp4`);
+      const blob = await fetchClipBlob(selection.videoId, clip, controller.signal, {subtitles, tapeSlowdown, shorts, lowerVideo, lowerVideoId, backgroundMusic, ...(aiTitles && titles[clip.id] ? {title: titles[clip.id]} : {})});
+      saveDownload(blob, `test-clip-${selection.videoId}-${selection.startSeconds}-${selection.endSeconds}${subtitles ? '-subtitled' : ''}${tapeSlowdown ? '-tape' : ''}${shorts ? '-shorts' : ''}${lowerVideo ? '-lower' : ''}${backgroundMusic ? '-music' : ''}.mp4`);
       setDownload({busy: false, message: `${range} is ready. Check your browser downloads.`, error: false});
     } catch (err) {
       const cancelled = err.name === 'AbortError';
@@ -108,6 +133,7 @@ export function App() {
   }
 
   async function downloadApproved() {
+    if (titleBusy || (aiTitles && [...approved].some(id => !titles[id]))) return;
     if (!result || !approved.size || result.status === 'demo' || loading || downloadController.current) return;
     const controller = new AbortController();
     downloadController.current = controller;
@@ -115,12 +141,12 @@ export function App() {
     const count = getReviewClips(result).filter(clip => batchApprovals.has(clip.id)).length;
     setDownload({busy: true, mode: 'batch', message: `Preparing ${count} approved clips…`, error: false});
     try {
-      const archive = await prepareApprovedDownload({result, approved: batchApprovals, signal: controller.signal, subtitles, tapeSlowdown, shorts, lowerVideo, lowerVideoId,
+      const archive = await prepareApprovedDownload({result, approved: batchApprovals, signal: controller.signal, subtitles, tapeSlowdown, shorts, lowerVideo, lowerVideoId, backgroundMusic, titles: aiTitles ? titles : {},
         onProgress: ({index, total, clip, packing}) => setDownload({busy: true, mode: 'batch', error: false,
-          message: packing ? 'Packing approved clips into a ZIP…' : `Preparing clip ${index} of ${total}: ${formatClipTime(clip.startSeconds)}–${formatClipTime(clip.endSeconds)}${subtitles ? ' with local subtitles' : ''}${tapeSlowdown ? ' and tape slowdown' : ''}${shorts ? ' in Shorts 9:16' : ''}…`,
+          message: packing ? 'Packing approved clips into a ZIP…' : `Preparing clip ${index} of ${total}: ${formatClipTime(clip.startSeconds)}–${formatClipTime(clip.endSeconds)}${subtitles ? ' with local subtitles' : ''}${tapeSlowdown ? ' and tape slowdown' : ''}${shorts ? ' in Shorts 9:16' : ''}${backgroundMusic ? ' with random background music' : ''}…`,
         }),
       });
-      saveDownload(archive, `approved-clips-${result.video.id}${subtitles ? '-subtitled' : ''}${tapeSlowdown ? '-tape' : ''}${shorts ? '-shorts' : ''}${lowerVideo ? '-lower' : ''}.zip`);
+      saveDownload(archive, `approved-clips-${result.video.id}${subtitles ? '-subtitled' : ''}${tapeSlowdown ? '-tape' : ''}${shorts ? '-shorts' : ''}${lowerVideo ? '-lower' : ''}${backgroundMusic ? '-music' : ''}.zip`);
       setDownload({busy: false, message: `${count} approved clips are ready in one ZIP. Check your browser downloads.`, error: false});
     } catch (err) {
       const cancelled = err.name === 'AbortError';
@@ -131,7 +157,10 @@ export function App() {
   }
 
   async function request(endpoint, body, smartEndingOption = smartEnding) {
-    if (loading || downloadController.current) return;
+    if (loading || titleBusy || downloadController.current) return;
+    for (const controller of titleControllers.current.values()) controller.abort();
+    titleControllers.current.clear();
+    setTitleStates({});
     endingChecks.current.reset();
     commentUpdates.current.reset();
     setLoading(true);
@@ -161,20 +190,48 @@ export function App() {
     request(result.status === 'demo' ? '/api/demo' : '/api/analyse', result.status === 'demo' ? undefined : {url: result.video.url}, enabled);
   }
 
-  function toggleApproved(id) {
-    if (needsEndingCheck(getReviewClips(result).find(clip => clip.id === id))) return;
-    setApproved(previous => {
-      const next = new Set(previous);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  async function toggleApproved(id) {
+    const clip = getReviewClips(result).find(clip => clip.id === id);
+    if (needsEndingCheck(clip) || titleControllers.current.has(id)) return;
+    if (approved.has(id)) {setApproved(previous => {const next = new Set(previous); next.delete(id); return next;}); return;}
+    if (aiTitles && result.status !== 'demo' && !titles[id]) {
+      const controller = new AbortController();
+      titleControllers.current.set(id, controller);
+      setTitleStates(previous => ({...previous, [id]: {loading: true}}));
+      const job = titleQueue.current.catch(() => {}).then(async () => {
+        controller.signal.throwIfAborted();
+        const response = await fetch('/api/clips/title', {method: 'POST', headers: {'Content-Type': 'application/json'}, signal: controller.signal,
+          body: JSON.stringify({videoId: result.video.id, videoTitle: result.video.title.slice(0, 160), startSeconds: clip.startSeconds, endSeconds: clip.endSeconds,
+            ...(clip.comment?.text ? {comment: clip.comment.text.slice(0, 1200)} : {})})});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Unable to generate title.');
+        return validateClipTitle(data.title);
+      });
+      titleQueue.current = job;
+      try {
+        const title = await job;
+        if (controller.signal.aborted) return;
+        setTitleStates(previous => ({...previous, [id]: {title}}));
+      } catch (error) {
+        if (!controller.signal.aborted) setTitleStates(previous => ({...previous, [id]: {error: `${error.message} Press Approve to retry.`}}));
+        return;
+      } finally {if (titleControllers.current.get(id) === controller) titleControllers.current.delete(id);}
+    }
+    setApproved(previous => new Set([...previous, id]));
+  }
+
+  function changeAiTitles(enabled) {
+    for (const controller of titleControllers.current.values()) controller.abort();
+    titleControllers.current.clear();
+    setTitleStates(previous => Object.fromEntries(Object.entries(previous).filter(([, state]) => state.title)));
+    setAiTitles(enabled);
+    if (enabled) {setShorts(true); setApproved(new Set());}
   }
 
   const reviewClips = getReviewClips(result);
   const commentClips = reviewClips.filter(clip => clip.sourceKind === 'timestamp-comment');
   const clips = result?.clips || [];
-  const renderClip = clip => <ClipCard key={clip.id} clip={clip} selected={selected?.id === clip.id} approved={approved.has(clip.id)} onPreview={setSelected} onApprove={toggleApproved} onDownload={downloadClip} approvalDisabled={loading || download.busy} downloadDisabled={loading || download.busy || result.status === 'demo'}/>;
+  const renderClip = clip => <ClipCard key={clip.id} clip={clip} titleState={aiTitles ? titleStates[clip.id] : undefined} selected={selected?.id === clip.id} approved={approved.has(clip.id)} onPreview={setSelected} onApprove={toggleApproved} onDownload={downloadClip} approvalDisabled={loading || download.busy || Boolean(titleStates[clip.id]?.loading)} downloadDisabled={loading || download.busy || titleBusy || result.status === 'demo'}/>;
   return <div className="app-shell">
     <header className="topbar">
       <div className="topbar-inner">
@@ -192,7 +249,7 @@ export function App() {
           <div className="search-field"><span className="link-symbol">↗</span><input autoFocus type="url" placeholder="https://www.youtube.com/watch?v=..." value={url} onChange={e => setUrl(e.target.value)} aria-label="YouTube video URL" required /></div>
           <button className="primary-button" type="submit" disabled={loading || download.busy || !url.trim()}>{loading ? <><span className="spinner"/> Analysing…</> : <>Discover moments <span aria-hidden="true">→</span></>}</button>
         </form>
-        <div className="search-bottom"><label className="export-option discovery-option" title="Target 25 seconds; use replay-interest drops to select 15–30 second endings, then check local sentence/pause boundaries. This estimates interest, not retention. Changing this rebuilds the shortlist and clears approvals."><input type="checkbox" checked={smartEnding} disabled={loading || download.busy} onChange={event => changeSmartEnding(event.target.checked)}/><span>Smart ending</span></label><span>Public YouTube videos · Local workspace · No API fees</span><button className="demo-link" type="button" onClick={() => request('/api/demo')} disabled={loading || download.busy}>Try offline demo ↗</button></div>
+        <div className="search-bottom"><label className="export-option discovery-option" title="Target 25 seconds; use replay-interest drops to select 15–30 second endings, then check local sentence/pause boundaries. This estimates interest, not retention. Changing this rebuilds the shortlist and clears approvals."><input type="checkbox" checked={smartEnding} disabled={loading || download.busy} onChange={event => changeSmartEnding(event.target.checked)}/><span>Smart ending</span></label><span>Public YouTube videos · Local workspace · Discovery has no API fees</span><button className="demo-link" type="button" onClick={() => request('/api/demo')} disabled={loading || download.busy}>Try offline demo ↗</button></div>
         {loading && <div className="analysis-progress" role="status"><progress aria-label="Analysing video"/><span>Preparing the clip shortlist and ending checks…</span></div>}
         {error && <div className="error-banner" role="alert"><b>Couldn't analyse that video.</b> {error} <span>See the README for yt-dlp setup and troubleshooting.</span></div>}
       </section>
@@ -233,7 +290,7 @@ export function App() {
               <div className="export-options" role="group" aria-label="Export options">
                 <label className="export-option" title="Burn local white subtitles into individual and batch downloads"><input type="checkbox" checked={subtitles} disabled={download.busy} onChange={event => setSubtitles(event.target.checked)}/><span>White subtitles</span></label>
                 <label className="export-option" title="Keep the first 50% at normal speed and pitch, then gradually slow video and audio to 60% speed with a matching pitch drop"><input type="checkbox" checked={tapeSlowdown} disabled={download.busy} onChange={event => setTapeSlowdown(event.target.checked)}/><span>Tape slowdown</span></label>
-                <label className="export-option" title="Zoom and centre-crop the main picture on a 720 × 1280 portrait canvas with a blurred background"><input type="checkbox" checked={shorts} disabled={download.busy || lowerVideo} onChange={event => setShorts(event.target.checked)}/><span>Shorts 9:16</span></label>
+                <label className="export-option" title="Zoom and centre-crop the main picture on a 720 × 1280 portrait canvas with a blurred background"><input type="checkbox" checked={shorts} disabled={download.busy || lowerVideo || aiTitles} onChange={event => setShorts(event.target.checked)}/><span>Shorts 9:16</span></label>
               </div>
               <div className="lower-video-options" role="group" aria-label="Lower video options">
                 <label className="export-option" title="Add muted footage below the main video; automatically enables Shorts 9:16"><input type="checkbox" checked={lowerVideo} disabled={download.busy} onChange={event => {setLowerVideo(event.target.checked); if (event.target.checked) setShorts(true);}}/><span>Lower video</span></label>
@@ -246,7 +303,13 @@ export function App() {
                 <button type="button" className="lower-video-refresh" title="Rescan video folders" aria-label="Refresh lower videos" disabled={download.busy || libraryLoading} onClick={() => loadLowerVideos()}>↻</button>
                 {libraryStatus && <p className="lower-video-status" role="status">{libraryStatus}</p>}
               </div>
-              <div className="batch-download-actions"><button type="button" className="primary-button" onClick={downloadApproved} disabled={!approved.size || loading || download.busy || result.status === 'demo'}>{download.busy && download.mode === 'batch' ? <><span className="spinner"/> Preparing batch…</> : <>Batch upload (download ZIP) · {approved.size} approved ↓</>}</button><p>Current action: download all approved clips as one ZIP.</p></div>
+              <label className="export-option" title="Generate a short title on approval from comment text or the local clip transcript; requires OPENAI_API_KEY and Shorts layout"><input type="checkbox" checked={aiTitles} disabled={download.busy} onChange={event => changeAiTitles(event.target.checked)}/><span>AI titles · on approval · Shorts</span></label>
+              <div className="music-options" role="group" aria-label="Background music options">
+                <label className="export-option" title="Play a randomly chosen MP3 from its 12-second mark beneath the original audio for each downloaded clip; the YouTube preview is unchanged"><input type="checkbox" checked={backgroundMusic} disabled={download.busy || musicLoading} onChange={event => setBackgroundMusic(event.target.checked)}/><span>Random background music</span></label>
+                <button type="button" className="lower-video-refresh" title="Rescan music folder" aria-label="Refresh background music" disabled={download.busy || musicLoading} onClick={() => loadBackgroundMusic()}>↻</button>
+                <p className="music-status" role="status">{musicLoading ? 'Loading music…' : musicStatus}</p>
+              </div>
+              <div className="batch-download-actions"><button type="button" className="primary-button" onClick={downloadApproved} disabled={!approved.size || loading || download.busy || titleBusy || (aiTitles && [...approved].some(id => !titles[id])) || result.status === 'demo'}>{download.busy && download.mode === 'batch' ? <><span className="spinner"/> Preparing batch…</> : <>Batch upload (download ZIP) · {approved.size} approved ↓</>}</button><p>Current action: download all approved clips as one ZIP.</p></div>
               {download.busy && <button type="button" className="demo-link download-cancel" onClick={() => downloadController.current?.abort()}>Cancel download</button>}
               {download.message && <p className={download.error ? 'download-message download-message--error' : 'download-message'} role={download.error ? 'alert' : 'status'}>{download.message}</p>}
             </div>
@@ -254,6 +317,6 @@ export function App() {
         </div>
       </>}
     </main>
-    <footer className="footer"><span>CLIPFOUNDRY <span>·</span> LOCAL-FIRST CREATOR TOOLS</span><span>Local subtitles & clips · No uploads · No paid AI APIs</span></footer>
+    <footer className="footer"><span>CLIPFOUNDRY <span>·</span> LOCAL-FIRST CREATOR TOOLS</span><span>Local subtitles & clips · Optional AI titles · No uploads</span></footer>
   </div>;
 }

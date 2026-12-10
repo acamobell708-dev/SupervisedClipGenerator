@@ -198,6 +198,37 @@ test('cancellation stops the batch before the next clip and returns no partial Z
   assert.equal(count, 1);
 });
 
+test('individual music requests send the option and read chosen track metadata independently of lower video', async t => {
+  const metadata = {id: 'b'.repeat(16), label: 'Quiet track', volume: 0.15, outputDuration: 10};
+  let received;
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.backgroundMusic, true);
+    assert.equal(body.shorts, undefined);
+    return new Response(new Blob(['MP4']), {headers: {'X-Background-Music': encodeURIComponent(JSON.stringify(metadata))}});
+  });
+  await fetchClipBlob(result.video.id, getReviewClips(result)[0], undefined, {backgroundMusic: true, onMusicMetadata: value => {received = value;}});
+  assert.deepEqual(received, metadata);
+});
+
+test('music batch requests a random choice for every clip and records each actual track with lower-video metadata', async () => {
+  const cards = getReviewClips(result);
+  const archive = await prepareApprovedDownload({result, approved: new Set([cards[0].id, cards[2].id]), backgroundMusic: true, lowerVideo: true,
+    fetchClip: async (_id, clip, _signal, options) => {
+      assert.equal(options.backgroundMusic, true);
+      options.onMusicMetadata({id: `music-${clip.startSeconds}`, label: 'Music', volume: 0.15});
+      options.onMetadata({id: 'lower-video'});
+      return new Blob(['MP4 with music']);
+    },
+  });
+  const files = readStoredZip(await archive.arrayBuffer());
+  const manifest = JSON.parse(files.get('selections.json').text);
+  assert.equal(manifest.renderOptions.backgroundMusic, true);
+  assert.deepEqual(manifest.selectedClips.map(clip => clip.backgroundMusic.id), ['music-10', 'music-45']);
+  assert.equal(manifest.selectedClips[0].lowerVideo.id, 'lower-video');
+  assert.ok(files.has('01-replay-10-20-shorts-lower-music.mp4'));
+});
+
 test('a failed clip stops further requests instead of silently skipping approved clips', async () => {
   let count = 0;
   await assert.rejects(prepareApprovedDownload({result, approved: new Set(getReviewClips(result).map(clip => clip.id)),
@@ -219,4 +250,21 @@ test('clip fetch forwards the range and abort signal and rejects JSON errors and
   await assert.rejects(fetchClipBlob(result.video.id, getReviewClips(result)[2], controller.signal), /Install FFmpeg/);
   globalThis.fetch.mock.mockImplementation(async () => new Response(new Blob([])));
   await assert.rejects(fetchClipBlob(result.video.id, getReviewClips(result)[0]), /empty/);
+});
+
+
+test('approved titles reach the download API and ZIP manifest with Shorts enabled', async () => {
+  const clip = getReviewClips(result)[0];
+  const title = 'This Changed Everything';
+  const archive = await prepareApprovedDownload({result, approved: new Set([clip.id]), titles: {[clip.id]: title},
+    fetchClip: async (_id, _clip, _signal, options) => {
+      assert.equal(options.title, title);
+      assert.equal(options.shorts, true);
+      return new Blob(['titled MP4']);
+    },
+  });
+  const files = readStoredZip(await archive.arrayBuffer());
+  const manifest = JSON.parse(files.get('selections.json').text);
+  assert.equal(manifest.selectedClips[0].title, title);
+  assert.equal(manifest.renderOptions.shorts, true);
 });

@@ -1,4 +1,5 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rename, unlink } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runExportProcess } from './clipDownloadService.js';
@@ -8,7 +9,7 @@ import { AppError } from '../utils/AppError.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export class LocalSubtitleService {
-  constructor({pythonPath, ffmpegPath = 'ffmpeg', model = 'base', language = 'auto', timeoutMs = 300_000, worker, run = runExportProcess} = {}) {
+  constructor({pythonPath, ffmpegPath = 'ffmpeg', model = 'base', language = 'auto', timeoutMs = 300_000, worker, run = runExportProcess, transcriptCacheRoot = path.join(root, '.cache/clip-transcripts')} = {}) {
     this.pythonPath = pythonPath || path.join(root, '.venv-subtitles', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
     this.ffmpegPath = ffmpegPath;
     this.model = model;
@@ -16,6 +17,8 @@ export class LocalSubtitleService {
     this.timeoutMs = timeoutMs;
     this.run = run;
     this.worker = worker;
+    this.transcriptCacheRoot = transcriptCacheRoot;
+    this.transcribing = new Map();
   }
   pythonArguments() {
     return [path.join(root, 'scripts/transcribe.py'), '--model', this.model, '--language', this.language,
@@ -36,7 +39,38 @@ export class LocalSubtitleService {
     if (this.worker) return this.worker.check({signal});
     await this.run(this.pythonPath, [...this.pythonArguments(), '--check'], {...this.processOptions(signal), timeoutMs: 30_000});
   }
-  async transcribe({filePath, directory, signal}) {
+  async transcribe({filePath, directory, cacheKey, signal}) {
+    if (!cacheKey) return this.transcribeUncached({filePath, directory, signal});
+    signal?.throwIfAborted();
+    const key = createHash('sha256').update(JSON.stringify([1, this.model, this.language, cacheKey])).digest('hex');
+    const cachedPath = path.join(this.transcriptCacheRoot, `${key}.json`);
+    let job = this.transcribing.get(key);
+    if (!job) {
+      job = (async () => {
+        try {
+          const cached = JSON.parse(await readFile(cachedPath, 'utf8'));
+          if (Array.isArray(cached?.words) && Number.isFinite(cached.width) && Number.isFinite(cached.height)) return cached;
+        } catch (error) {if (!['ENOENT'].includes(error.code) && !(error instanceof SyntaxError)) throw error;}
+        const transcript = await this.transcribeUncached({filePath, directory, signal});
+        signal?.throwIfAborted();
+        await mkdir(this.transcriptCacheRoot, {recursive: true});
+        const temporary = `${cachedPath}.${randomUUID()}.tmp`;
+        try {
+          await writeFile(temporary, JSON.stringify(transcript), 'utf8');
+          await rename(temporary, cachedPath);
+        } finally {await unlink(temporary).catch(error => {if (error.code !== 'ENOENT') throw error;});}
+        return transcript;
+      })();
+      this.transcribing.set(key, job);
+    }
+    try {
+      const transcript = await job;
+      signal?.throwIfAborted();
+      await writeFile(path.join(directory, 'transcript.json'), JSON.stringify(transcript), 'utf8');
+      return transcript;
+    } finally {if (this.transcribing.get(key) === job) this.transcribing.delete(key);}
+  }
+  async transcribeUncached({filePath, directory, signal}) {
     if (this.worker) {
       const transcript = await this.worker.transcribe(filePath, {signal});
       if (!Array.isArray(transcript?.words)) throw new AppError('Local transcription returned invalid words.', 502, 'SUBTITLES_INVALID');
@@ -50,13 +84,13 @@ export class LocalSubtitleService {
     if (!Array.isArray(transcript?.words)) throw new AppError('Local transcription returned invalid words.', 502, 'SUBTITLES_INVALID');
     return transcript;
   }
-  async prepareCaptions({filePath, directory, duration, mapTime, shorts = false, lowerVideo = false, signal}) {
-    let transcript = await this.transcribe({filePath, directory, signal});
+  async prepareCaptions({filePath, directory, duration, mapTime, shorts = false, lowerVideo = false, cacheKey, signal}) {
+    let transcript = await this.transcribe({filePath, directory, cacheKey, signal});
     if (shorts) transcript = {...transcript, ...SHORTS_DIMENSIONS};
     await writeFile(path.join(directory, 'captions.ass'), buildSubtitleAss(transcript, duration, {mapTime, portraitSafeArea: shorts, lowerVideo}), 'utf8');
   }
-  async render({filePath, directory, duration, signal}) {
-    await this.prepareCaptions({filePath, directory, duration, signal});
+  async render({filePath, directory, duration, cacheKey, signal}) {
+    await this.prepareCaptions({filePath, directory, duration, cacheKey, signal});
     await this.run(this.ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', 'clip.mp4',
       '-vf', 'ass=captions.ass', '-map', '0:v:0', '-map', '0:a:0?', '-c:v', 'libx264', '-preset', 'fast', '-crf', '20',
       '-c:a', 'copy', '-movflags', '+faststart', 'clip-captioned.mp4'], {

@@ -207,5 +207,16 @@ h1,h2,h3{font-family:'Space Grotesk','DM Sans',sans-serif}
 .lower-video-refresh{height:30px;padding:0;border:1px solid #45465c;border-radius:5px;background:#202435;color:#eeedf7;font-size:18px;cursor:pointer}
 .lower-video-options select:disabled,.lower-video-refresh:disabled{opacity:.55;cursor:not-allowed}
 .lower-video-status{grid-column:1/-1;margin:0;font-size:11px;color:#b8b8ca}
+.music-options{display:grid;grid-template-columns:minmax(0,1fr) 30px;align-items:center;gap:6px;margin-top:7px;padding:7px;border:1px solid #34364a;border-radius:7px;background:#171b28}
+.music-options .export-option{padding:0;border:0;background:none;min-height:28px}
+.music-status{grid-column:1/-1;margin:0;font-size:11px;color:#b8b8ca}
 .discovery-option{min-height:28px;padding:4px 7px;flex-shrink:0}
 .clip-ending-note{font-size:10px;line-height:1.4;color:#c6baff;margin-top:4px}
+
+.clip-title-panel{grid-column:1/-1;margin-top:5px;padding:12px 14px;border:1px solid #49405f;border-radius:8px;background:linear-gradient(120deg,#29233b,#1d2030)}
+.clip-title-label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#bcb1df}
+.clip-title-badge{font-size:9px;font-weight:500;letter-spacing:0;text-transform:none;color:#9cd9b8;white-space:nowrap}
+.clip-title-text{margin:0;font-size:16px;font-weight:700;line-height:1.4;letter-spacing:-.015em;color:#f2edf9;overflow-wrap:anywhere}
+.clip-title-status{display:flex;align-items:center;gap:8px;margin:0;font-size:12px;line-height:1.5;color:#bbb8cb}
+.clip-title-panel--error{border-color:#794454;background:#2b202b}
+.clip-title-panel--error .clip-title-status{color:#f1b4c2}

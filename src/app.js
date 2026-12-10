@@ -8,7 +8,7 @@ import { validateClipDownload } from './services/clipDownloadService.js';
 
 const publicDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
 
-export function createApp({service, downloadService, lowerVideoLibrary, smartEndingService, config}) {
+export function createApp({service, downloadService, lowerVideoLibrary, backgroundMusicService, smartEndingService, clipTitleService, config}) {
   const app = express();
   app.disable('x-powered-by');
   app.use('/api', rateLimit({windowMs: 60_000, limit: 60, standardHeaders:'draft-7', legacyHeaders:false}));
@@ -30,6 +30,28 @@ export function createApp({service, downloadService, lowerVideoLibrary, smartEnd
       if (!lowerVideoLibrary) throw new AppError('Lower videos are unavailable. Restart the app.', 503, 'LOWER_VIDEO_UNAVAILABLE');
       res.set('Cache-Control', 'no-store').json(await lowerVideoLibrary.catalogue());
     } catch (error) { next(error); }
+  });
+  app.get('/api/background-music', async (req,res,next) => {
+    const controller = new AbortController();
+    const onClose = () => {if (!res.writableFinished) controller.abort();};
+    res.once('close', onClose);
+    try {
+      if (!backgroundMusicService) throw new AppError('Background music is unavailable. Restart the app.', 503, 'MUSIC_UNAVAILABLE');
+      const catalogue = await backgroundMusicService.catalogue(controller.signal);
+      if (!controller.signal.aborted) res.set('Cache-Control', 'no-store').json(catalogue);
+    } catch (error) {if (!res.destroyed) next(error);}
+    finally {res.off('close', onClose);}
+  });
+  app.post('/api/clips/title', rateLimit({windowMs: 60000, limit: 12, standardHeaders: 'draft-7', legacyHeaders: false}), async (req,res,next) => {
+    const controller = new AbortController();
+    const onClose = () => {if (!res.writableFinished) controller.abort();};
+    res.once('close', onClose);
+    try {
+      if (!clipTitleService) throw new AppError('AI titles are unavailable. Restart the app.', 503, 'TITLE_UNAVAILABLE');
+      const title = await clipTitleService.generate(req.body, {signal: controller.signal});
+      if (!controller.signal.aborted) res.set('Cache-Control', 'no-store').json({title});
+    } catch (error) {if (!res.destroyed) next(error);}
+    finally {res.off('close', onClose);}
   });
   app.post('/api/analyse', async (req,res,next) => {
     const controller = new AbortController();
@@ -79,6 +101,7 @@ export function createApp({service, downloadService, lowerVideoLibrary, smartEnd
       if (controller.signal.aborted) return;
       res.set('Cache-Control', 'no-store');
       if (clip.lowerVideo) res.set('X-Lower-Video', encodeURIComponent(JSON.stringify(clip.lowerVideo)));
+      if (clip.backgroundMusic) res.set('X-Background-Music', encodeURIComponent(JSON.stringify(clip.backgroundMusic)));
       await new Promise((resolve, reject) => {
         res.download(clip.filePath, clip.filename, error => error ? reject(error) : resolve());
       });

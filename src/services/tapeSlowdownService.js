@@ -44,11 +44,10 @@ export class TapeSlowdownService {
     const duration = Number(video.duration) > 0 ? Number(video.duration) : Number(metadata.format?.duration);
     return {...createTapeTimeline(duration), hasAudio: metadata.streams.some(stream => stream.codec_type === 'audio')};
   }
-  async render({directory, plan, subtitles = false, shorts = false, lowerVideo, signal}) {
-    if (plan.hasAudio) await this.run(this.pythonPath, [path.join(root, 'scripts/tape_slowdown.py'),
-      '--input', path.join(directory, 'clip.mp4'), '--output', path.join(directory, 'tape-audio.wav'),
-      '--duration', String(plan.duration), '--start-fraction', String(plan.startFraction)], this.processOptions(signal));
-    const filter = buildVideoFilterGraph({beforeLayout: plan.videoFilter, shorts, subtitles, lowerVideo, lowerInput: plan.hasAudio ? 2 : 1});
+  async render({directory, plan, subtitles = false, title = false, shorts = false, lowerVideo, signal}) {
+    if (plan.hasAudio) await this.resampleAudio({inputPath: path.join(directory, 'clip.mp4'),
+      outputPath: path.join(directory, 'tape-audio.wav'), plan, signal});
+    const filter = buildVideoFilterGraph({beforeLayout: plan.videoFilter, shorts, subtitles, title, lowerVideo, lowerInput: plan.hasAudio ? 2 : 1});
     await this.run(this.ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', 'clip.mp4',
       ...(plan.hasAudio ? ['-i', 'tape-audio.wav'] : []),
       ...(lowerVideo ? ['-stream_loop', '-1', '-ss', String(lowerVideo.startSeconds), '-i', lowerVideo.filePath] : []),
@@ -59,5 +58,10 @@ export class TapeSlowdownService {
       errorForExit: () => new AppError('Tape slowdown rendering failed. Check FFmpeg/libx264 support or turn the effect off.', 502, 'TAPE_RENDER_FAILED'),
     });
     return path.join(directory, 'clip-tape.mp4');
+  }
+  async resampleAudio({inputPath, outputPath, plan, signal}) {
+    await this.run(this.pythonPath, [path.join(root, 'scripts/tape_slowdown.py'),
+      '--input', inputPath, '--output', outputPath,
+      '--duration', String(plan.duration), '--start-fraction', String(plan.startFraction)], this.processOptions(signal));
   }
 }

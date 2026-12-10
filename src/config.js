@@ -7,10 +7,12 @@ function integerEnv(value, fallback, min, max) {
 }
 
 export const config = Object.freeze({
+  openAIModel: process.env.OPENAI_MODEL?.trim() || 'gpt-5.4-mini',
   port: integerEnv(process.env.PORT, 3000, 1, 65535),
   ytDlpPath: process.env.YT_DLP_PATH?.trim() || 'yt-dlp',
   ffmpegPath: process.env.FFMPEG_PATH?.trim() || 'ffmpeg',
   lowerVideosDirectory: path.resolve(process.env.LOWER_VIDEOS_DIR?.trim() || 'docs/vids'),
+  backgroundMusicDirectory: path.resolve(process.env.BACKGROUND_MUSIC_DIR?.trim() || 'docs/music'),
   ffprobePath: process.env.FFPROBE_PATH?.trim() ? path.resolve(process.env.FFPROBE_PATH.trim()) : undefined,
   subtitlePythonPath: process.env.SUBTITLE_PYTHON_PATH?.trim() ? path.resolve(process.env.SUBTITLE_PYTHON_PATH.trim()) : undefined,
   whisperModel: process.env.WHISPER_MODEL?.trim() || 'base',

@@ -2,7 +2,7 @@ import React from 'react';
 import { formatTime, formatClipTime, formatCount } from './formatters.js';
 import { needsEndingCheck } from './reviewClips.js';
 
-export function ClipCard({clip, selected, approved, onPreview, onApprove, onDownload, downloadDisabled, approvalDisabled = false}) {
+export function ClipCard({clip, selected, approved, onPreview, onApprove, onDownload, downloadDisabled, approvalDisabled = false, titleState}) {
   const isComment = clip.sourceKind === 'timestamp-comment';
   const pending = needsEndingCheck(clip);
   const range = `${formatClipTime(clip.startSeconds)} to ${formatClipTime(clip.endSeconds)}`;
@@ -24,6 +24,12 @@ export function ClipCard({clip, selected, approved, onPreview, onApprove, onDown
         <div className="clip-subtitle">{isComment ? `Comment at ${formatTime(clip.startSeconds)} · ♥ ${formatCount(clip.comment.likes)} · ${clip.comment.author}` : 'Relative replay intensity · not view count'}</div>
         {clip.smartEnding && Math.abs(clip.endSeconds - clip.smartEnding.originalEndSeconds) > 0.05 && <div className="clip-ending-note" title={`Original ending ${formatTime(clip.smartEnding.originalEndSeconds)}. Estimated from replay interest, not retention. ${clip.smartEnding.warning || ''}`}>
           Smart ending · {pending ? (clip.smartEnding.status === 'checking' ? 'checking audio…' : 'select to check ending') : clip.smartEnding.status === 'estimated' ? 'speech check unavailable · heatmap ending kept' : `${clip.endSeconds < clip.smartEnding.originalEndSeconds ? 'shortened' : 'extended'} · ${['sentence','pause','word'].includes(clip.smartEnding.boundary) ? `${clip.smartEnding.boundary} boundary` : 'replay-interest estimate'}`}
+        </div>}
+        {(titleState?.title || titleState?.loading || titleState?.error) && <div className={`clip-title-panel${titleState.error ? ' clip-title-panel--error' : ''}`}>
+          <div className="clip-title-label"><span>Clip title</span>{titleState.title && <span className="clip-title-badge">Ready for export</span>}</div>
+          {titleState.title && <p className="clip-title-text">{titleState.title}</p>}
+          {titleState.loading && <p className="clip-title-status" role="status"><span className="spinner"/> Writing your title…</p>}
+          {titleState.error && <p className="clip-title-status" role="alert">{titleState.error}</p>}
         </div>}
         <div className="clip-actions">
           <button className={`approval-button ${approved ? 'approval-button--approved' : ''}`} type="button" aria-pressed={approved} disabled={approvalDisabled || pending} title={pending ? 'Select this card to check its ending before approval.' : undefined} onClick={() => onApprove(clip.id)}>

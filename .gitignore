@@ -11,3 +11,4 @@ __pycache__/
 
 # Local video assets
 *.mp4
+docs/music/*.[mM][pP]3
