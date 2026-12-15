@@ -3,15 +3,16 @@ import { normaliseHeatmap, selectTopClips } from '../domain/heatmapRanker.js';
 import { SMART_ENDING_RULES, suggestSmartEnding } from '../domain/smartEnding.js';
 import { selectTimestampComments } from '../domain/timestampComments.js';
 import { AppError } from '../utils/AppError.js';
-import { withDeadline } from '../utils/asyncWork.js';
+import { withDeadline, WorkQueue } from '../utils/asyncWork.js';
 import { DEFAULT_CLIP_SECONDS } from '../domain/clipDuration.js';
 import { randomUUID } from 'node:crypto';
-import { WorkQueue } from '../utils/asyncWork.js';
+import { sponsorExclusions, SPONSOR_END_BUFFER_SECONDS } from '../domain/clipExclusions.js';
 
 export class ClipDiscoveryService {
-  constructor({ytDlpClient, commentsClient, smartEndingService, analysisTimeoutMs = 25000, commentTimeoutMs = 6000,
+  constructor({ytDlpClient, commentsClient, smartEndingService, sponsorBlockClient, analysisTimeoutMs = 25000, commentTimeoutMs = 6000,
     commentFetchTimeoutMs = 45000, logger = () => {}, now = () => new Date()} = {}) {
     Object.assign(this, {ytDlp: ytDlpClient, commentsClient, smartEndingService, analysisTimeoutMs, commentTimeoutMs, commentFetchTimeoutMs, logger, now});
+    this.sponsorBlock = sponsorBlockClient;
     this.commentJobs = new Map();
     this.commentContexts = new Map();
     this.commentQueue = new WorkQueue(2);
@@ -84,17 +85,27 @@ export class ClipDiscoveryService {
     const started = performance.now();
     return withDeadline(async phaseSignal => {
       const commentJob = this.startCommentJob(videoId);
-      const raw = await this.ytDlp.getVideo(videoId, {signal: phaseSignal});
+      const [raw, sponsorData] = await Promise.all([
+        this.ytDlp.getVideo(videoId, {signal: phaseSignal}),
+        this.sponsorBlock ? this.sponsorBlock.getSegments(videoId, {signal: phaseSignal})
+          .then(segments => ({segments})).catch(() => ({unavailable: true})) : {unavailable: true},
+      ]);
+      phaseSignal.throwIfAborted();
       const metadataMs = Math.round(performance.now() - started);
       const durationSeconds = Math.floor(Number(raw.duration));
       if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) throw new AppError('Could not determine the video duration. Live streams are not supported.', 422, 'NO_DURATION');
       const rankingStarted = performance.now();
       const points = normaliseHeatmap(raw.heatmap, durationSeconds);
-      const clips = selectTopClips(raw.heatmap, durationSeconds, {smartEnding});
+      const excludedRanges = sponsorExclusions(sponsorData.segments || [], durationSeconds);
+      const sponsorFilter = {state: sponsorData.unavailable ? 'unavailable' : excludedRanges.length ? 'applied' : sponsorData.segments.length ? 'unusable' : 'not-found',
+        excludedRanges, endBufferSeconds: SPONSOR_END_BUFFER_SECONDS};
+      const clips = selectTopClips(raw.heatmap, durationSeconds, {smartEnding, excludedRanges});
       const rankingMs = Math.round(performance.now() - rankingStarted);
       const warnings = [];
+      if (sponsorFilter.state === 'unavailable') warnings.push('SponsorBlock is unavailable. Replay clips have not been checked for sponsored segments.');
+      if (sponsorFilter.state === 'unusable') warnings.push('SponsorBlock returned no usable sponsor timestamps for this version of the video. Replay clips are unfiltered.');
       if (!points.length) warnings.push('YouTube did not expose a public Most Replayed heatmap for this video. No replay rankings can be verified.');
-      else if (clips.length < 5) warnings.push(`Only ${clips.length} distinct, non-overlapping replay windows (target ${DEFAULT_CLIP_SECONDS} seconds) were available.`);
+      else if (clips.length < 5) warnings.push(`Only ${clips.length} distinct, non-overlapping replay windows (target ${DEFAULT_CLIP_SECONDS} seconds) were available${excludedRanges.length ? ' after sponsor exclusions' : ''}.`);
       let commentResult = commentJob.result;
       if (!commentResult) {
         try {commentResult = await withDeadline(() => commentJob.promise, Math.max(1, this.commentTimeoutMs - (performance.now() - started)), {signal: phaseSignal, code: 'COMMENTS_PENDING'});}
@@ -112,8 +123,8 @@ export class ClipDiscoveryService {
           channel: String(raw.channel || raw.uploader || 'Unknown channel'), durationSeconds,
           thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`, viewCount: Number.isFinite(Number(raw.view_count)) ? Number(raw.view_count) : null,
           embeddable: raw.playable_in_embed !== false},
-        clips: clips.map(clip => ({...clip, url: watchUrl(videoId, clip.startSeconds)})), timestampComments: [],
-        sources: {replay: clips.length ? 'public-most-replayed-heatmap-via-yt-dlp' : 'unavailable', comments: commentResult.source,
+        clips: clips.map(clip => ({...clip, url: watchUrl(videoId, clip.startSeconds)})), timestampComments: [], sponsorFilter,
+        sources: {replay: points.length ? 'public-most-replayed-heatmap-via-yt-dlp' : 'unavailable', comments: commentResult.source,
           sampledCommentCount: commentResult.comments.length, accuracy: 'Relative replay intensity is not an absolute view count or audience-retention measurement.'}, warnings,
       };
       const section = this.commentSection(commentResult, result, points);

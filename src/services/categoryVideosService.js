@@ -1,6 +1,7 @@
 import { findVideoCategory, VIDEO_PERIODS } from '../domain/videoCategories.js';
 import { AppError } from '../utils/AppError.js';
 import { hasEnglishAudio } from '../domain/videoLanguage.js';
+import { exceedsCategoryMinimumDuration, CATEGORY_MIN_DURATION_SECONDS } from '../domain/videoDuration.js';
 
 const DAY_MS = 86400000;
 
@@ -59,10 +60,10 @@ export class CategoryVideosService {
         ...(category.youtubeCategoryId ? {videoCategoryId: category.youtubeCategoryId} : {q: category.query}),
       }, requestSignal);
       const ids = [...new Set(candidates.map(item => item.id?.videoId).filter(id => /^[\w-]{11}$/.test(id || '')))];
-      const items = ids.length ? await this.request('videos', {part: 'snippet,statistics', id: ids.join(',')}, requestSignal) : [];
+      const items = ids.length ? await this.request('videos', {part: 'snippet,statistics,contentDetails', id: ids.join(',')}, requestSignal) : [];
       return {category: category.id, days, fetchedAt: new Date(now).toISOString(), publishedAfter: new Date(since).toISOString(),
-        ranking: 'average-views-per-hour', audioLanguage: 'en',
-        videos: rankCategoryVideos(items.filter(item => ids.includes(item.id) && hasEnglishAudio(item)), {since, now})};
+        ranking: 'average-views-per-hour', audioLanguage: 'en', minimumDurationSecondsExclusive: CATEGORY_MIN_DURATION_SECONDS,
+        videos: rankCategoryVideos(items.filter(item => ids.includes(item.id) && hasEnglishAudio(item) && exceedsCategoryMinimumDuration(item)), {since, now})};
     } catch (error) {
       if (signal?.aborted) throw error;
       if (error instanceof AppError) throw error;

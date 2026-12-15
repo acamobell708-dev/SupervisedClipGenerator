@@ -1,5 +1,6 @@
 import { IntroService } from './services/introService.js';
 import { CategoryVideosService } from './services/categoryVideosService.js';
+import { SponsorBlockClient } from './services/sponsorBlockClient.js';
 import { OpenAIClient } from './ai/openAI.js';
 import { ClipTitleService } from './services/clipTitleService.js';
 import { config } from './config.js';
@@ -34,7 +35,7 @@ const downloadService = new ClipDownloadService({binary: config.ytDlpPath, ffmpe
 const audioService = new AudioExcerptService({ytDlpClient, binary: config.ytDlpPath, ffmpegPath});
 const logger = timing => console.info(JSON.stringify(timing));
 const smartEndingService = new SmartEndingService({audioService, subtitleService, timeoutMs: config.endingCheckTimeoutMs, logger});
-const service = new ClipDiscoveryService({ytDlpClient, commentsClient, smartEndingService,
+const service = new ClipDiscoveryService({ytDlpClient, commentsClient, smartEndingService, sponsorBlockClient: new SponsorBlockClient(),
   analysisTimeoutMs: config.analysisTimeoutMs, commentTimeoutMs: config.commentTimeoutMs, commentFetchTimeoutMs: config.commentFetchTimeoutMs, logger});
 const clipTitleService = new ClipTitleService({ai: new OpenAIClient(), downloadService, subtitleService, model: config.openAIModel});
 const categoryVideosService = new CategoryVideosService({apiKey: config.youtubeApiKey});

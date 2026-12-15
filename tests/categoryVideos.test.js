@@ -5,7 +5,7 @@ import { CategoryVideosService, rankCategoryVideos, validateCategoryRequest } fr
 import { loadCategoryVideos } from '../src/client/categoryVideos.js';
 
 const now = Date.parse('2026-12-15T12:00:00Z');
-const video = (id, hours, views) => ({id, snippet: {title: id, channelTitle: 'Channel', defaultAudioLanguage: 'en', publishedAt: new Date(now - hours * 3600000).toISOString()}, statistics: {viewCount: String(views)}});
+const video = (id, hours, views) => ({id, snippet: {title: id, channelTitle: 'Channel', defaultAudioLanguage: 'en', publishedAt: new Date(now - hours * 3600000).toISOString()}, statistics: {viewCount: String(views)}, contentDetails: {duration: 'PT10M'}});
 const json = items => ({ok: true, json: async () => ({items})});
 
 test('category and period validation accepts only configured selections', () => {
@@ -45,6 +45,7 @@ test('service remains idle until requested, uses category/date search and hydrat
   assert.equal(calls[0].searchParams.get('publishedAfter'), '2026-12-08T12:00:00.000Z');
   assert.equal(calls[0].searchParams.get('publishedBefore'), '2026-12-15T12:00:00.000Z');
   assert.equal(calls[1].searchParams.get('id'), 'aaaaaaaaaaa');
+  assert.equal(calls[1].searchParams.get('part'), 'snippet,statistics,contentDetails');
   assert.equal(data.videos[0].viewsPerHour, 300);
   assert.doesNotMatch(JSON.stringify(data), /secret/);
 });
@@ -114,4 +115,16 @@ test('discovery excludes non-English and unknown audio even when titles are Engl
   )});
   const result = await service.list('gaming', '7');
   assert.deepEqual(result.videos.map(item => item.id).sort(), items.slice(0, 4).map(item => item.id));
+});
+
+
+test('category discovery excludes videos up to ninety seconds and unknown durations before ranking', async () => {
+  const durations = ['PT59S', 'PT1M', 'PT1M29S', 'PT1M30S', 'PT1M31S', 'PT3M', undefined, 'broken'];
+  const items = durations.map((duration, index) => ({...video(String(index).repeat(11), 2, 1000), contentDetails: {duration}}));
+  const service = new CategoryVideosService({apiKey: 'key', now: () => now, fetchImpl: async url => json(
+    url.pathname.endsWith('/search') ? items.map(item => ({id: {videoId: item.id}})) : items,
+  )});
+  const result = await service.list('gaming', '7');
+  assert.deepEqual(result.videos.map(item => item.id), ['44444444444', '55555555555']);
+  assert.equal(result.minimumDurationSecondsExclusive, 90);
 });

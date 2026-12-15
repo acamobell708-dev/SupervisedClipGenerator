@@ -3,6 +3,7 @@ import { ClipCard } from './ClipCard.jsx';
 import { PreviewPane } from './PreviewPane.jsx';
 import { VideoDiscovery } from './VideoDiscovery.jsx';
 import { CategoryPage } from './CategoryPage.jsx';
+import { SponsorFilterStatus } from './SponsorFilterStatus.jsx';
 import { clipVideoFromHash } from './clipNavigation.js';
 import { categoryFromHash } from '../domain/videoCategories.js';
 import { formatTime, formatClipTime, formatCount } from './formatters.js';
@@ -300,7 +301,8 @@ export function ClipWorkspace({category = null, initialVideo = null}) {
         <div className="workspace-grid">
           <section className="moments-pane"><div className="panel-head"><h2><Symbol name="trend"/> Top replay peaks</h2><span className="count-tag">{clips.length} / 5</span></div>
             <p className="clip-list-hint">Select a card to preview and check its ending before approval.</p>
-            <div className="clip-list">{clips.length ? reviewClips.filter(clip => clip.sourceKind === 'replay').map(renderClip) : <div className="no-results"><h3>Replay heatmap unavailable</h3><p>This video does not currently expose replay peaks to public viewers. Try a popular long-form video with a visible Most Replayed graph.</p></div>}
+            <SponsorFilterStatus filter={result.sponsorFilter}/>
+            <div className="clip-list">{clips.length ? reviewClips.filter(clip => clip.sourceKind === 'replay').map(renderClip) : <div className="no-results"><h3>{result.sources.replay !== 'unavailable' && result.sponsorFilter?.state === 'applied' ? 'No eligible replay clips' : 'Replay heatmap unavailable'}</h3><p>{result.sources.replay !== 'unavailable' && result.sponsorFilter?.state === 'applied' ? 'No replay windows remain outside the sponsor exclusions. Timestamped comments can still be reviewed separately.' : 'This video does not currently expose replay peaks to public viewers. Try a popular long-form video with a visible Most Replayed graph.'}</p></div>}
               <div className="panel-head comment-list-heading"><h2><Symbol name="quote"/> Timestamped comments</h2><span className="count-tag">{commentClips.length} / 3</span></div>
               {commentClips.length ? commentClips.map(renderClip) : <div className="no-results no-results--small" role="status">{result.commentsStatus?.state === 'loading'
                 ? 'Loading timestamped comments… You can review replay clips while comments load.'

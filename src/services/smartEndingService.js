@@ -8,6 +8,7 @@ import { getReviewClips, applyRefinedClip } from '../domain/reviewClips.js';
 import { scoreWindow } from '../domain/heatmapRanker.js';
 import { withDeadline } from '../utils/asyncWork.js';
 import { AppError } from '../utils/AppError.js';
+import { nextExcludedStart } from '../domain/clipExclusions.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -49,7 +50,8 @@ export class SmartEndingService {
         Object.assign(result, applyRefinedClip(result, {...clip, smartEnding: {...clip.smartEnding, status: 'not-needed'}}));
         continue;
       }
-      const maximumEndSeconds = Math.min(clip.smartEnding.analysisEndSeconds, clip.sourceKind === 'replay'
+      const maximumEndSeconds = Math.min(clip.smartEnding.analysisEndSeconds,
+        clip.sourceKind === 'replay' ? nextExcludedStart(clip.startSeconds, result.sponsorFilter?.excludedRanges) : Infinity, clip.sourceKind === 'replay'
         ? Math.min(result.video.durationSeconds, ...result.clips.filter(other => other.startSeconds > clip.startSeconds).map(other => other.startSeconds)) : result.video.durationSeconds);
       const key = this.key(result.video.id, clip, maximumEndSeconds);
       const context = {clip, videoId: result.video.id, maximumEndSeconds, key, points, expires: Date.now() + 30 * 60 * 1000};

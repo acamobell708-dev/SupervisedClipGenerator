@@ -1,5 +1,6 @@
 import { DEFAULT_CLIP_SECONDS, MAX_CLIP_SECONDS } from './clipDuration.js';
 import { suggestSmartEnding } from './smartEnding.js';
+import { overlapsExcludedRange } from './clipExclusions.js';
 
 /** Ranked clips are independent, non-overlapping windows around
  * elevated public Most Replayed heatmap values. The values are RELATIVE
@@ -36,11 +37,15 @@ export function scoreWindow(points, start, end) {
   return covered > 0 ? weighted / covered : 0;
 }
 
-export function selectTopClips(rawHeatmap, durationSeconds, {count = 5, clipLength = DEFAULT_CLIP_SECONDS, smartEnding = false} = {}) {
+export function selectTopClips(rawHeatmap, durationSeconds, {count = 5, clipLength = DEFAULT_CLIP_SECONDS, smartEnding = false, excludedRanges = []} = {}) {
   const points = normaliseHeatmap(rawHeatmap, durationSeconds);
   if (!points.length || durationSeconds < 5) return [];
   const length = Math.min(Math.max(clipLength, 5), MAX_CLIP_SECONDS, durationSeconds);
   const candidateStarts = new Set([0, Math.max(0, durationSeconds - length)]);
+  for (const range of excludedRanges) {
+    candidateStarts.add(Math.ceil(range.end * 10) / 10);
+    candidateStarts.add(Math.floor((range.start - length) * 10) / 10);
+  }
   for (const point of points) {
     // Score the complete longer window, including alignments at either bucket edge.
     // Merely extending an old ten-second winner can miss the strongest 25-second section.
@@ -63,6 +68,7 @@ export function selectTopClips(rawHeatmap, durationSeconds, {count = 5, clipLeng
     const decision = smartEnding ? suggestSmartEnding(points, original.startSeconds, original.endSeconds, durationSeconds) : null;
     const candidate = decision ? {...original, endSeconds: decision.endSeconds,
       replayIntensity: scoreWindow(points, original.startSeconds, decision.endSeconds), smartEnding: decision} : original;
+    if (overlapsExcludedRange(candidate.startSeconds, candidate.endSeconds, excludedRanges)) continue;
     if (selected.some(clip => intersection(clip.startSeconds, clip.endSeconds, candidate.startSeconds, candidate.endSeconds) > 0.05)) continue;
     selected.push({
       id: `replay-${selected.length + 1}`,
