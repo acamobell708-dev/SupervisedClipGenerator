@@ -1,3 +1,5 @@
+import { IntroService } from './services/introService.js';
+import { CategoryVideosService } from './services/categoryVideosService.js';
 import { OpenAIClient } from './ai/openAI.js';
 import { ClipTitleService } from './services/clipTitleService.js';
 import { config } from './config.js';
@@ -27,14 +29,16 @@ const tapeService = new TapeSlowdownService({ffmpegPath, ffprobePath: config.ffp
 const shortsService = new ShortsExportService({ffmpegPath});
 const lowerVideoLibrary = new LowerVideoLibrary({directory: config.lowerVideosDirectory, ffmpegPath, ffprobePath: config.ffprobePath});
 const backgroundMusicService = new BackgroundMusicService({directory: config.backgroundMusicDirectory, ffmpegPath, ffprobePath: config.ffprobePath, tapeService});
-const downloadService = new ClipDownloadService({binary: config.ytDlpPath, ffmpegPath, ffprobePath: config.ffprobePath, subtitleService, tapeService, shortsService, lowerVideoLibrary, backgroundMusicService});
+const introService = new IntroService({directory: config.introDirectory, ffmpegPath, ffprobePath: config.ffprobePath});
+const downloadService = new ClipDownloadService({binary: config.ytDlpPath, ffmpegPath, ffprobePath: config.ffprobePath, subtitleService, tapeService, shortsService, lowerVideoLibrary, backgroundMusicService, introService});
 const audioService = new AudioExcerptService({ytDlpClient, binary: config.ytDlpPath, ffmpegPath});
 const logger = timing => console.info(JSON.stringify(timing));
 const smartEndingService = new SmartEndingService({audioService, subtitleService, timeoutMs: config.endingCheckTimeoutMs, logger});
 const service = new ClipDiscoveryService({ytDlpClient, commentsClient, smartEndingService,
   analysisTimeoutMs: config.analysisTimeoutMs, commentTimeoutMs: config.commentTimeoutMs, commentFetchTimeoutMs: config.commentFetchTimeoutMs, logger});
 const clipTitleService = new ClipTitleService({ai: new OpenAIClient(), downloadService, subtitleService, model: config.openAIModel});
-const app = createApp({service, downloadService, lowerVideoLibrary, backgroundMusicService, smartEndingService, clipTitleService, config});
+const categoryVideosService = new CategoryVideosService({apiKey: config.youtubeApiKey});
+const app = createApp({service, downloadService, lowerVideoLibrary, backgroundMusicService, smartEndingService, clipTitleService, categoryVideosService, config});
 const server = app.listen(config.port, '127.0.0.1', () => {
   console.log(`SupervisedClipGenerator is running at http://localhost:${config.port}`);
   console.log('Keyless public replay discovery via yt-dlp; optional YouTube Data API for public comments.');

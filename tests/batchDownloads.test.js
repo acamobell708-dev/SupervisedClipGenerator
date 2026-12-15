@@ -9,6 +9,19 @@ const result = {
   timestampComments: [{id: 'comment-1', atSeconds: 45, text: '0:45 was great!', likes: 4}],
 };
 
+test('download connection failures explain server recovery; cancellation and server errors remain distinct', async t => {
+  const clip = getReviewClips(result)[0];
+  const mock = t.mock.method(globalThis, 'fetch', async () => {throw new TypeError('Failed to fetch');});
+  await assert.rejects(fetchClipBlob(result.video.id, clip), /local download server.*terminal.*npm start/);
+  const abort = new DOMException('Aborted', 'AbortError');
+  mock.mock.mockImplementation(async () => {throw abort;});
+  await assert.rejects(fetchClipBlob(result.video.id, clip), error => error === abort);
+  mock.mock.mockImplementation(async () => new Response(JSON.stringify({error: 'Video is unavailable.'}), {status: 502}));
+  await assert.rejects(fetchClipBlob(result.video.id, clip), /Video is unavailable/);
+  mock.mock.mockImplementation(async () => ({ok: true, blob: async () => {throw new TypeError('terminated');}}));
+  await assert.rejects(fetchClipBlob(result.video.id, clip), /connection was lost while receiving the clip/);
+});
+
 function readStoredZip(buffer) {
   const view = new DataView(buffer);
   const data = new Uint8Array(buffer);
@@ -267,4 +280,32 @@ test('approved titles reach the download API and ZIP manifest with Shorts enable
   const manifest = JSON.parse(files.get('selections.json').text);
   assert.equal(manifest.selectedClips[0].title, title);
   assert.equal(manifest.renderOptions.shorts, true);
+});
+
+
+test('intro batch requests fresh selections and records chosen audio/image per clip', async () => {
+  const cards = getReviewClips(result);
+  const archive = await prepareApprovedDownload({result, approved: new Set([cards[0].id, cards[1].id]), intro: true,
+    fetchClip: async (_id, clip, _signal, options) => {
+      assert.equal(options.intro, true);
+      options.onIntroMetadata({audio: `voice-${clip.startSeconds}.wav`, image: 'introLogo.png', durationSeconds: 3});
+      return new Blob(['intro MP4']);
+    },
+  });
+  const files = readStoredZip(await archive.arrayBuffer());
+  const manifest = JSON.parse(files.get('selections.json').text);
+  assert.equal(manifest.renderOptions.intro, true);
+  assert.deepEqual(manifest.selectedClips.map(clip => clip.intro.audio), ['voice-10.wav', 'voice-30.wav']);
+  assert.ok(files.has('01-replay-10-20-intro.mp4'));
+});
+
+test('individual intro download sends the flag and reads server selection metadata', async t => {
+  let received;
+  const metadata = {audio: 'Voice.wav', image: 'introLogo.png', durationSeconds: 3};
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    assert.equal(JSON.parse(options.body).intro, true);
+    return new Response(new Blob(['MP4']), {headers: {'X-Clip-Intro': encodeURIComponent(JSON.stringify(metadata))}});
+  });
+  await fetchClipBlob(result.video.id, getReviewClips(result)[0], undefined, {intro: true, onIntroMetadata: value => {received = value;}});
+  assert.deepEqual(received, metadata);
 });

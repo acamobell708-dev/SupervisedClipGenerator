@@ -12,6 +12,7 @@ export const config = Object.freeze({
   ytDlpPath: process.env.YT_DLP_PATH?.trim() || 'yt-dlp',
   ffmpegPath: process.env.FFMPEG_PATH?.trim() || 'ffmpeg',
   lowerVideosDirectory: path.resolve(process.env.LOWER_VIDEOS_DIR?.trim() || 'docs/vids'),
+  introDirectory: path.resolve(process.env.INTRO_DIR?.trim() || 'docs/intro'),
   backgroundMusicDirectory: path.resolve(process.env.BACKGROUND_MUSIC_DIR?.trim() || 'docs/music'),
   ffprobePath: process.env.FFPROBE_PATH?.trim() ? path.resolve(process.env.FFPROBE_PATH.trim()) : undefined,
   subtitlePythonPath: process.env.SUBTITLE_PYTHON_PATH?.trim() ? path.resolve(process.env.SUBTITLE_PYTHON_PATH.trim()) : undefined,

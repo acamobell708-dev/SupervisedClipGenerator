@@ -48,7 +48,7 @@ jobs:
 
       # Tests use local fixtures/fakes; speech models, media tools and API keys
       # are not required to run the complete automated suite.
-      - name: Run all tests
+      - name: Run unit and integration tests (including category discovery)
         run: npm test
 
       - name: Build React client

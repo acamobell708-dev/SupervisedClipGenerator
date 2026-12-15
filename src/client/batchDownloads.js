@@ -2,23 +2,36 @@ import { selectionManifest } from './reviewClips.js';
 import { SHORTS_DIMENSIONS, SHORTS_FOREGROUND_ZOOM } from '../domain/shortsLayout.js';
 import { TAPE_START_FRACTION, TAPE_END_SPEED } from '../domain/tapeSlowdown.js';
 
-export async function fetchClipBlob(videoId, clip, signal, {subtitles = false, tapeSlowdown = false, shorts = false, lowerVideo = false, lowerVideoId = 'random', backgroundMusic = false, title, onMetadata, onMusicMetadata} = {}) {
-  const response = await fetch('/api/clips/download', {
+export async function fetchClipBlob(videoId, clip, signal, {subtitles = false, tapeSlowdown = false, shorts = false, lowerVideo = false, lowerVideoId = 'random', backgroundMusic = false, intro = false, title, onMetadata, onMusicMetadata, onIntroMetadata} = {}) {
+  let response;
+  try {
+    response = await fetch('/api/clips/download', {
     method: 'POST', headers: {'Content-Type': 'application/json'}, signal,
     body: JSON.stringify({videoId, ...(title ? {title} : {}), startSeconds: clip.startSeconds, endSeconds: clip.endSeconds,
       ...(subtitles ? {subtitles: true} : {}), ...(tapeSlowdown ? {tapeSlowdown: true} : {}), ...(shorts || lowerVideo ? {shorts: true} : {}),
-      ...(lowerVideo ? {lowerVideo: true, lowerVideoId} : {}), ...(backgroundMusic ? {backgroundMusic: true} : {})}),
-  });
+      ...(lowerVideo ? {lowerVideo: true, lowerVideoId} : {}), ...(backgroundMusic ? {backgroundMusic: true} : {}), ...(intro ? {intro: true} : {})}),
+    });
+  } catch (error) {
+    if (signal?.aborted || error.name === 'AbortError') throw error;
+    throw new Error('Could not connect to the local download server, or the connection was lost during preparation. Check the terminal running the app for errors. If it stopped, restart it with npm start, then retry the download.');
+  }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new Error(data.error || 'Unable to download this clip. Please retry.');
   }
-  const blob = await response.blob();
+  let blob;
+  try {blob = await response.blob();}
+  catch (error) {
+    if (signal?.aborted || error.name === 'AbortError') throw error;
+    throw new Error('The connection was lost while receiving the clip. Check the app terminal for errors, confirm the server is running, then retry the download.');
+  }
   if (!blob.size) throw new Error('The downloaded clip was empty. Please retry.');
   const metadata = response.headers?.get('X-Lower-Video');
   if (metadata && onMetadata) onMetadata(JSON.parse(decodeURIComponent(metadata)));
   const musicMetadata = response.headers?.get('X-Background-Music');
   if (musicMetadata && onMusicMetadata) onMusicMetadata(JSON.parse(decodeURIComponent(musicMetadata)));
+  const introMetadata = response.headers?.get('X-Clip-Intro');
+  if (introMetadata && onIntroMetadata) onIntroMetadata(JSON.parse(decodeURIComponent(introMetadata)));
   return blob;
 }
 
@@ -77,7 +90,7 @@ export async function createClipZip(files, signal) {
   return new Blob([...chunks, ...directory, end], {type: 'application/zip'});
 }
 
-export async function prepareApprovedDownload({result, approved, signal, subtitles = false, tapeSlowdown = false, shorts = false, lowerVideo = false, lowerVideoId = 'random', backgroundMusic = false, titles = {}, onProgress = () => {}, fetchClip = fetchClipBlob}) {
+export async function prepareApprovedDownload({result, approved, signal, subtitles = false, tapeSlowdown = false, shorts = false, lowerVideo = false, lowerVideoId = 'random', backgroundMusic = false, intro = false, titles = {}, onProgress = () => {}, fetchClip = fetchClipBlob}) {
   shorts = shorts || lowerVideo || Object.values(titles).some(Boolean);
   // Capture approvals once so toggles during preparation cannot alter the batch.
   const manifest = selectionManifest(result, approved);
@@ -85,6 +98,7 @@ export async function prepareApprovedDownload({result, approved, signal, subtitl
   if (tapeSlowdown) manifest.tapeSlowdownProfile = {startFraction: TAPE_START_FRACTION, endSpeed: TAPE_END_SPEED};
   if (lowerVideo) Object.assign(manifest.renderOptions, {lowerVideo, lowerVideoId});
   if (backgroundMusic) manifest.renderOptions.backgroundMusic = true;
+  if (intro) manifest.renderOptions.intro = true;
   if (shorts) manifest.outputFormat = {...SHORTS_DIMENSIONS, foregroundZoom: SHORTS_FOREGROUND_ZOOM,
     layout: lowerVideo ? 'zoomed-blurred-background-with-lower-video' : 'zoomed-blurred-background'};
   if (!manifest.selectedClips.length) throw new Error('Approve at least one clip first.');
@@ -95,9 +109,10 @@ export async function prepareApprovedDownload({result, approved, signal, subtitl
     onProgress({index: index + 1, total: manifest.selectedClips.length, clip});
     const blob = await fetchClip(result.video.id, clip, signal, {subtitles, ...(clip.title ? {title: clip.title} : {}), ...(tapeSlowdown ? {tapeSlowdown: true} : {}), ...(shorts ? {shorts: true} : {}),
       ...(lowerVideo ? {lowerVideo, lowerVideoId, onMetadata: metadata => {clip.lowerVideo = metadata;}} : {}),
-      ...(backgroundMusic ? {backgroundMusic: true, onMusicMetadata: metadata => {clip.backgroundMusic = metadata;}} : {})});
+      ...(backgroundMusic ? {backgroundMusic: true, onMusicMetadata: metadata => {clip.backgroundMusic = metadata;}} : {}),
+      ...(intro ? {intro: true, onIntroMetadata: metadata => {clip.intro = metadata;}} : {})});
     signal?.throwIfAborted();
-    files.push({name: `${String(index + 1).padStart(2, '0')}-${clip.sourceKind}-${clip.startSeconds}-${clip.endSeconds}${subtitles ? '-subtitled' : ''}${tapeSlowdown ? '-tape' : ''}${shorts ? '-shorts' : ''}${lowerVideo ? '-lower' : ''}${backgroundMusic ? '-music' : ''}.mp4`, blob});
+    files.push({name: `${String(index + 1).padStart(2, '0')}-${clip.sourceKind}-${clip.startSeconds}-${clip.endSeconds}${subtitles ? '-subtitled' : ''}${tapeSlowdown ? '-tape' : ''}${shorts ? '-shorts' : ''}${lowerVideo ? '-lower' : ''}${backgroundMusic ? '-music' : ''}${intro ? '-intro' : ''}.mp4`, blob});
   }
   files.push({name: 'selections.json', blob: new Blob([JSON.stringify(manifest, null, 2)], {type: 'application/json'})});
   onProgress({index: manifest.selectedClips.length, total: manifest.selectedClips.length, packing: true});

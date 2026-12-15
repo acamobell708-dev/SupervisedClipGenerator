@@ -108,3 +108,10 @@ Export still acquires source media for rendering, but caption preparation looks 
 
 
 Title overlays probe the source dimensions to calculate the actual blurred area above the unchanged foreground. `fitTitleLayout` evaluates one-, two- and three-line word breaks, choosing the largest font that fits conservative Arial Bold glyph widths and padded vertical bounds. Text is centered in that area with explicit ASS positioning. Missing media dimensions fall back to the guaranteed 160-pixel reserved band.
+
+
+## Intro overlay
+
+`React intro → POST /api/clips/download → IntroService`. The UI option defaults on; internal raw-media requests used for title transcription leave it off. `IntroService` scans `INTRO_DIR` (default `docs/intro`), accepts WAV/MP3/M4A/AAC/OGG/FLAC audio and PNG/JPEG/WebP images, prefers `introLogo.*`, validates streams with ffprobe, and skips symlink entries, out-of-root paths, invalid media, audio over 60 seconds, oversized images and files over 20 MB. Metadata is cached by path/size/mtime. Audio selection uses an in-memory shuffled deck and avoids repeating the last item at a cycle boundary. An incomplete library fails before media acquisition with an actionable error.
+
+The intro is a final overlay after the existing clip effects and background music. FFmpeg preserves image transparency, fits it within 75% of the output width / 70% of its height, centres it and applies 0.2-second fade-in / 0.25-second fade-out. Both logo visibility and intro audio are limited to the shorter of the audio duration and the finished clip duration; the source keeps playing underneath. Intro audio is mixed at normal speed with a 1.25× gain, existing audio and peak limiting, or padded with silence for silent clips. This final stage re-encodes video as H.264/AAC and uses the same cancellation, timeout, temporary-directory cleanup and final 50 MB validation. It does not change approval times or require title generation/transcription again. `X-Clip-Intro` carries only labels/IDs/duration/fades; batch downloads preserve it in `selections.json`.

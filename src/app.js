@@ -5,10 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { demoFixture } from './services/demoFixture.js';
 import { AppError } from './utils/AppError.js';
 import { validateClipDownload } from './services/clipDownloadService.js';
+import { validateCategoryRequest } from './services/categoryVideosService.js';
 
 const publicDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
 
-export function createApp({service, downloadService, lowerVideoLibrary, backgroundMusicService, smartEndingService, clipTitleService, config}) {
+export function createApp({service, downloadService, lowerVideoLibrary, backgroundMusicService, smartEndingService, clipTitleService, categoryVideosService, config}) {
   const app = express();
   app.disable('x-powered-by');
   app.use('/api', rateLimit({windowMs: 60_000, limit: 60, standardHeaders:'draft-7', legacyHeaders:false}));
@@ -30,6 +31,19 @@ export function createApp({service, downloadService, lowerVideoLibrary, backgrou
       if (!lowerVideoLibrary) throw new AppError('Lower videos are unavailable. Restart the app.', 503, 'LOWER_VIDEO_UNAVAILABLE');
       res.set('Cache-Control', 'no-store').json(await lowerVideoLibrary.catalogue());
     } catch (error) { next(error); }
+  });
+  app.get('/api/discovery/categories/:category', rateLimit({windowMs: 60000, limit: 12, standardHeaders: 'draft-7', legacyHeaders: false}), async (req,res,next) => {
+    const controller = new AbortController();
+    const onClose = () => {if (!res.writableFinished) controller.abort();};
+    res.once('close', onClose);
+    try {
+      if (Object.keys(req.query).some(key => key !== 'days')) throw new AppError('Only the days query parameter is supported.', 400, 'INVALID_PERIOD');
+      validateCategoryRequest(req.params.category, req.query.days);
+      if (!categoryVideosService) throw new AppError('Category discovery is unavailable. Restart the app.', 503, 'DISCOVERY_UNAVAILABLE');
+      const result = await categoryVideosService.list(req.params.category, req.query.days, {signal: controller.signal});
+      if (!controller.signal.aborted) res.set('Cache-Control', 'no-store').json(result);
+    } catch (error) {if (!res.destroyed) next(error);}
+    finally {res.off('close', onClose);}
   });
   app.get('/api/background-music', async (req,res,next) => {
     const controller = new AbortController();
@@ -101,6 +115,7 @@ export function createApp({service, downloadService, lowerVideoLibrary, backgrou
       if (controller.signal.aborted) return;
       res.set('Cache-Control', 'no-store');
       if (clip.lowerVideo) res.set('X-Lower-Video', encodeURIComponent(JSON.stringify(clip.lowerVideo)));
+      if (clip.intro) res.set('X-Clip-Intro', encodeURIComponent(JSON.stringify(clip.intro)));
       if (clip.backgroundMusic) res.set('X-Background-Music', encodeURIComponent(JSON.stringify(clip.backgroundMusic)));
       await new Promise((resolve, reject) => {
         res.download(clip.filePath, clip.filename, error => error ? reject(error) : resolve());

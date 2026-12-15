@@ -1,4 +1,8 @@
 import { build } from 'esbuild';
+import { copyFile, mkdir } from 'node:fs/promises';
+
+await mkdir('public/images', {recursive: true});
+await copyFile('docs/new logo.png', 'public/images/new-logo.png');
 
 await build({
   entryPoints: ['src/client/main.jsx'],

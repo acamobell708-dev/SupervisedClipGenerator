@@ -29,6 +29,7 @@ export function validateClipDownload(input) {
   if (input.lowerVideo !== undefined && typeof input.lowerVideo !== 'boolean') {
     throw new AppError('lowerVideo must be true or false.', 400, 'INVALID_LOWER_VIDEO_OPTION');
   }
+  if (input.intro !== undefined && typeof input.intro !== 'boolean') throw new AppError('intro must be true or false.', 400, 'INVALID_INTRO_OPTION');
   if (input.backgroundMusic !== undefined && typeof input.backgroundMusic !== 'boolean') {
     throw new AppError('backgroundMusic must be true or false.', 400, 'INVALID_MUSIC_OPTION');
   }
@@ -36,7 +37,7 @@ export function validateClipDownload(input) {
     throw new AppError('Choose a lower video from the list.', 400, 'INVALID_LOWER_VIDEO_ID');
   }
   if (input.title !== undefined) validateClipTitle(input.title);
-  return { videoId, startSeconds, endSeconds, ...(input.title === undefined ? {} : {title: input.title}), ...(input.subtitles === undefined ? {} : {subtitles: input.subtitles}),
+  return { videoId, startSeconds, endSeconds, ...(input.intro === undefined ? {} : {intro: input.intro}), ...(input.title === undefined ? {} : {title: input.title}), ...(input.subtitles === undefined ? {} : {subtitles: input.subtitles}),
     ...(input.tapeSlowdown === undefined ? {} : {tapeSlowdown: input.tapeSlowdown}),
     ...(input.shorts === undefined ? {} : {shorts: input.shorts}),
     ...(input.lowerVideo === undefined ? {} : {lowerVideo: input.lowerVideo}),
@@ -100,7 +101,7 @@ export function runExportProcess(binary, args, { cwd, signal, timeoutMs = 180_00
 }
 
 export class ClipDownloadService {
-  constructor({ binary = 'yt-dlp', ffmpegPath = 'ffmpeg', ffprobePath, subtitleService, tapeService, shortsService, lowerVideoLibrary, backgroundMusicService, run = runExportProcess, tempRoot = tmpdir() } = {}) {
+  constructor({ binary = 'yt-dlp', ffmpegPath = 'ffmpeg', ffprobePath, subtitleService, tapeService, shortsService, lowerVideoLibrary, backgroundMusicService, introService, run = runExportProcess, tempRoot = tmpdir() } = {}) {
     this.binary = binary;
     // yt-dlp expects --ffmpeg-location to be an existing path, not a PATH command.
     this.ffmpegPath = /^ffmpeg(?:\.exe)?$/i.test(ffmpegPath) ? ffmpegPath : path.resolve(ffmpegPath);
@@ -111,6 +112,7 @@ export class ClipDownloadService {
     this.shortsService = shortsService;
     this.lowerVideoLibrary = lowerVideoLibrary;
     this.backgroundMusicService = backgroundMusicService;
+    this.introService = introService;
     this.tempRoot = tempRoot;
     this.busy = false;
   }
@@ -124,9 +126,10 @@ export class ClipDownloadService {
   }
 
   async prepare(input, { signal } = {}) {
-    const { videoId, startSeconds, endSeconds, subtitles = false, tapeSlowdown = false, shorts: requestedShorts = false, lowerVideo = false, lowerVideoId = 'random', backgroundMusic = false, title } = validateClipDownload(input);
+    const { videoId, startSeconds, endSeconds, subtitles = false, tapeSlowdown = false, shorts: requestedShorts = false, lowerVideo = false, lowerVideoId = 'random', backgroundMusic = false, intro = false, title } = validateClipDownload(input);
     const shorts = requestedShorts || lowerVideo || Boolean(title);
     if (lowerVideo && !this.lowerVideoLibrary) throw new AppError('Lower videos are unavailable. Restart the app.', 503, 'LOWER_VIDEO_UNAVAILABLE');
+    if (intro && !this.introService) throw new AppError('Intro is unavailable. Restart the app or turn Intro off.', 503, 'INTRO_UNAVAILABLE');
     if (backgroundMusic && !this.backgroundMusicService) throw new AppError('Background music is unavailable. Restart the app or turn Random background music off.', 503, 'MUSIC_UNAVAILABLE');
     if (subtitles && !this.subtitleService) throw new AppError('Local subtitles need setup. Run npm run setup:subtitles, then restart the app.', 503, 'SUBTITLES_SETUP_REQUIRED');
     if (tapeSlowdown && !this.tapeService) throw new AppError('Tape slowdown is unavailable. Restart the app or turn the effect off.', 503, 'TAPE_UNAVAILABLE');
@@ -135,6 +138,7 @@ export class ClipDownloadService {
     this.busy = true;
     let directory;
     try {
+      const introSelection = intro ? await this.introService.select(signal) : null;
       const musicTrack = backgroundMusic ? await this.backgroundMusicService.select(signal) : null;
       if (subtitles) await this.subtitleService.check({signal});
       if (tapeSlowdown) await this.tapeService.check({signal});
@@ -192,14 +196,21 @@ export class ClipDownloadService {
         filePath = mixed.filePath;
         musicMetadata = mixed.backgroundMusic;
       }
-      if (subtitles || tapeSlowdown || shorts || backgroundMusic) {
+      let introMetadata;
+      if (introSelection) {
+        const rendered = await this.introService.render({filePath, directory, selection: introSelection, signal});
+        filePath = rendered.filePath;
+        introMetadata = rendered.intro;
+      }
+      if (subtitles || tapeSlowdown || shorts || backgroundMusic || intro) {
         file = await stat(filePath).catch(() => null);
         if (!file?.isFile() || file.size === 0) throw new AppError('No processed clip was produced. Please retry.', 502, 'RENDER_EMPTY');
         if (file.size > 50 * 1024 * 1024) throw new AppError('The processed clip exceeds the 50 MB download limit.', 413, 'CLIP_TOO_LARGE');
       }
       return {
         filePath,
-        filename: `test-clip-${videoId}-${startSeconds}-${endSeconds}${subtitles ? '-subtitled' : ''}${tapeSlowdown ? '-tape' : ''}${shorts ? '-shorts' : ''}${lower ? '-lower' : ''}${backgroundMusic ? '-music' : ''}.mp4`,
+        filename: `test-clip-${videoId}-${startSeconds}-${endSeconds}${subtitles ? '-subtitled' : ''}${tapeSlowdown ? '-tape' : ''}${shorts ? '-shorts' : ''}${lower ? '-lower' : ''}${backgroundMusic ? '-music' : ''}${intro ? '-intro' : ''}.mp4`,
+        ...(introMetadata ? {intro: introMetadata} : {}),
         ...(musicMetadata ? {backgroundMusic: musicMetadata} : {}),
         ...(lower ? {lowerVideo: {id: lower.id, label: lower.label, category: lower.category, startSeconds: lower.startSeconds, outputDuration: lower.outputDuration}} : {}),
         cleanup: () => this.removeTemporaryDirectory(directory),
