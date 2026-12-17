@@ -29,7 +29,7 @@ test('category selection → client fetch → HTTP route → YouTube service →
     return {ok: true, json: async () => ({items: url.pathname.endsWith('/search') ? [{id: {videoId: 'aaaaaaaaaaa'}}, {id: {videoId: 'bbbbbbbbbbb'}}, {id: {videoId: 'ccccccccccc'}}] : [
       {id: 'aaaaaaaaaaa', snippet: {title: 'Gaming highlight', channelTitle: 'Test channel', defaultAudioLanguage: 'en-GB', publishedAt: '2026-12-14T12:00:00Z'}, statistics: {viewCount: '2400'}, contentDetails: {duration: 'PT10M'}},
       {id: 'bbbbbbbbbbb', snippet: {title: 'English title with French audio', defaultLanguage: 'en', defaultAudioLanguage: 'fr', publishedAt: '2026-12-14T12:00:00Z'}, statistics: {viewCount: '999999'}, contentDetails: {duration: 'PT10M'}},
-      {id: 'ccccccccccc', snippet: {title: 'English Short', defaultAudioLanguage: 'en', publishedAt: '2026-12-14T12:00:00Z'}, statistics: {viewCount: '9999999'}, contentDetails: {duration: 'PT1M30S'}},
+      {id: 'ccccccccccc', snippet: {title: 'English Short', defaultAudioLanguage: 'en', publishedAt: '2026-12-14T12:00:00Z'}, statistics: {viewCount: '9999999'}, contentDetails: {duration: 'PT3M'}},
     ]})};
   }});
   const base = await serve(t, service);
@@ -43,7 +43,7 @@ test('category selection → client fetch → HTTP route → YouTube service →
   assert.equal(data.days, 7);
   assert.equal(data.videos.length, 1);
   assert.equal(data.audioLanguage, 'en');
-  assert.equal(data.minimumDurationSecondsExclusive, 90);
+  assert.equal(data.minimumDurationSecondsExclusive, 180);
   assert.equal(data.videos[0].viewsPerHour, 100);
   const nodes = elements(CategoryVideoTable(data));
   assert.equal(nodes.filter(node => node.type === 'th').length, 6);

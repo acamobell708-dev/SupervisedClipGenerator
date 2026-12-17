@@ -90,6 +90,7 @@ test('audio excerpt downloads only bestaudio, reuses metadata, caches before dow
       calls.push({binary, args, cwd: options.cwd});
       if (binary === 'yt-dlp') {
         assert.equal(args[args.indexOf('-f') + 1], 'bestaudio');
+        assert.equal(args[args.indexOf('--compat-options') + 1], 'no-certifi');
         assert.ok(args.includes('--load-info-json'));
         assert.ok(!args.includes('--force-keyframes-at-cuts'));
         assert.equal(JSON.parse(await readFile(path.join(options.cwd, 'source.json'))).duration, 90);

@@ -19,7 +19,7 @@ test('download connection failures explain server recovery; cancellation and ser
   mock.mock.mockImplementation(async () => new Response(JSON.stringify({error: 'Video is unavailable.'}), {status: 502}));
   await assert.rejects(fetchClipBlob(result.video.id, clip), /Video is unavailable/);
   mock.mock.mockImplementation(async () => ({ok: true, blob: async () => {throw new TypeError('terminated');}}));
-  await assert.rejects(fetchClipBlob(result.video.id, clip), /connection was lost while receiving the clip/);
+  await assert.rejects(fetchClipBlob(result.video.id, clip), /browser could not read the clip response/);
 });
 
 function readStoredZip(buffer) {

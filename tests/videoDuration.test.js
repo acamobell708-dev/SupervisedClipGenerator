@@ -11,10 +11,10 @@ test('video duration parses YouTube ISO 8601 day/hour/minute/second values', () 
   }
 });
 
-test('category duration filter accepts only known durations greater than ninety seconds', () => {
-  for (const duration of ['PT59S', 'PT1M', 'PT1M30S', undefined, 'invalid']) {
+test('category duration filter accepts only known durations greater than three minutes', () => {
+  for (const duration of ['PT59S', 'PT1M', 'PT2M59S', 'PT3M', undefined, 'invalid']) {
     assert.equal(exceedsCategoryMinimumDuration({contentDetails: {duration}}), false);
   }
-  assert.equal(exceedsCategoryMinimumDuration({contentDetails: {duration: 'PT1M31S'}}), true);
+  assert.equal(exceedsCategoryMinimumDuration({contentDetails: {duration: 'PT3M1S'}}), true);
   assert.equal(exceedsCategoryMinimumDuration({}), false);
 });

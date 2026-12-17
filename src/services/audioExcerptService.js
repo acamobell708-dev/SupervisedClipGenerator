@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { WorkQueue } from '../utils/asyncWork.js';
 import { runExportProcess } from './clipDownloadService.js';
 import { AppError } from '../utils/AppError.js';
+import { YT_DLP_TRUST_OPTIONS } from './ytDlpOptions.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -28,7 +29,7 @@ export class AudioExcerptService {
         directory = await mkdtemp(path.join(this.tempRoot, 'clip-audio-'));
         const metadata = await this.ytDlpClient.getVideo(videoId, {signal});
         await writeFile(path.join(directory, 'source.json'), JSON.stringify(metadata));
-        await this.run(this.binary, ['--ignore-config', '--no-playlist', '--no-cache-dir', '--no-progress', '--quiet',
+        await this.run(this.binary, [...YT_DLP_TRUST_OPTIONS, '--ignore-config', '--no-playlist', '--no-cache-dir', '--no-progress',
           '--socket-timeout', '8', '--retries', '0', '--fragment-retries', '0', '--load-info-json', 'source.json',
           ...(/^ffmpeg(?:\.exe)?$/i.test(this.ffmpegPath) ? [] : ['--ffmpeg-location', this.ffmpegPath]),
           '--download-sections', `*${startSeconds}-${endSeconds}`, '-f', 'bestaudio', '-o', 'audio.%(ext)s'],

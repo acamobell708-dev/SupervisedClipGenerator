@@ -6,14 +6,23 @@ import { demoFixture } from './services/demoFixture.js';
 import { AppError } from './utils/AppError.js';
 import { validateClipDownload } from './services/clipDownloadService.js';
 import { validateCategoryRequest } from './services/categoryVideosService.js';
+import { validateKeyword, validateDiscoveryPeriod } from './domain/videoSearch.js';
+import { errorDiagnostic } from './utils/errorDiagnostic.js';
+import { transferClip } from './services/clipTransfer.js';
+import { PreparedClipStore } from './services/preparedClipStore.js';
+import { registerYouTubeUploadRoutes } from './routes/youtubeUploadRoutes.js';
 
 const publicDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
 
-export function createApp({service, downloadService, lowerVideoLibrary, backgroundMusicService, smartEndingService, clipTitleService, categoryVideosService, config}) {
+export function createApp({service, downloadService, lowerVideoLibrary, backgroundMusicService, smartEndingService, clipTitleService, categoryVideosService, videoDiscoveryService, youtubeOAuth, youtubeBatches, config, logger = () => {}}) {
   const app = express();
+  const preparedClips = new PreparedClipStore({logger});
+  app.locals.preparedClips = preparedClips;
   app.disable('x-powered-by');
   app.use('/api', rateLimit({windowMs: 60_000, limit: 60, standardHeaders:'draft-7', legacyHeaders:false}));
+  app.use('/api/youtube/uploads', express.json({limit:'40kb'}));
   app.use(express.json({limit:'8kb'}));
+  registerYouTubeUploadRoutes(app, {oauth: youtubeOAuth, batches: youtubeBatches, logger});
   app.get('/api/health', (_req,res) => res.json({
     status:'ok', mode:'localhost',
     keylessDiscovery:true,
@@ -41,6 +50,20 @@ export function createApp({service, downloadService, lowerVideoLibrary, backgrou
       validateCategoryRequest(req.params.category, req.query.days);
       if (!categoryVideosService) throw new AppError('Category discovery is unavailable. Restart the app.', 503, 'DISCOVERY_UNAVAILABLE');
       const result = await categoryVideosService.list(req.params.category, req.query.days, {signal: controller.signal});
+      if (!controller.signal.aborted) res.set('Cache-Control', 'no-store').json(result);
+    } catch (error) {if (!res.destroyed) next(error);}
+    finally {res.off('close', onClose);}
+  });
+  app.get('/api/discovery/search', rateLimit({windowMs: 60000, limit: 12, standardHeaders: 'draft-7', legacyHeaders: false}), async (req,res,next) => {
+    const controller = new AbortController();
+    const onClose = () => {if (!res.writableFinished) controller.abort();};
+    res.once('close', onClose);
+    try {
+      if (Object.keys(req.query).some(key => !['q', 'days'].includes(key))) throw new AppError('Only q and days query parameters are supported.', 400, 'INVALID_SEARCH');
+      const query = validateKeyword(req.query.q);
+      validateDiscoveryPeriod(req.query.days);
+      if (!videoDiscoveryService) throw new AppError('Video search is unavailable. Restart the app.', 503, 'DISCOVERY_UNAVAILABLE');
+      const result = await videoDiscoveryService.search(query, req.query.days, {signal: controller.signal});
       if (!controller.signal.aborted) res.set('Cache-Control', 'no-store').json(result);
     } catch (error) {if (!res.destroyed) next(error);}
     finally {res.off('close', onClose);}
@@ -107,27 +130,66 @@ export function createApp({service, downloadService, lowerVideoLibrary, backgrou
     const controller = new AbortController();
     const onClose = () => { if (!res.writableFinished) controller.abort(); };
     res.once('close', onClose);
-    let clip;
+    let clip, selection, retained = false, transferLease;
+    let stage = 'validation';
+    const started = performance.now();
     try {
-      const selection = validateClipDownload(req.body);
+      selection = validateClipDownload(req.body);
+      logger({event: 'download_started', videoId: selection.videoId, startSeconds: selection.startSeconds, endSeconds: selection.endSeconds});
+      stage = 'preparation';
       if (!downloadService) throw new AppError('Test downloads are unavailable. Restart the app.', 503, 'DOWNLOAD_UNAVAILABLE');
       clip = await downloadService.prepare(selection, {signal: controller.signal});
       if (controller.signal.aborted) return;
+      if (req.get('X-Clip-Recovery') === 'true') {
+        const token = await preparedClips.add(clip);
+        retained = true;
+        transferLease = preparedClips.acquire(token);
+        res.set('X-Clip-Recovery-URL', `/api/clips/prepared/${token}`);
+      }
+      stage = 'file-read';
       res.set('Cache-Control', 'no-store');
       if (clip.lowerVideo) res.set('X-Lower-Video', encodeURIComponent(JSON.stringify(clip.lowerVideo)));
       if (clip.intro) res.set('X-Clip-Intro', encodeURIComponent(JSON.stringify(clip.intro)));
       if (clip.backgroundMusic) res.set('X-Background-Music', encodeURIComponent(JSON.stringify(clip.backgroundMusic)));
-      await new Promise((resolve, reject) => {
-        res.download(clip.filePath, clip.filename, error => error ? reject(error) : resolve());
-      });
+      const bytesSent = await transferClip(clip.filePath, res, {signal: controller.signal, onReady: bytes => {
+        stage = 'transfer';
+        logger({event: 'download_prepared', videoId: selection.videoId, expectedBytes: bytes,
+          preparationMs: Math.round(performance.now() - started)});
+      }});
+      logger({event: 'download_complete', videoId: selection.videoId, bytesSent, totalMs: Math.round(performance.now() - started)});
     } catch (error) {
+      logger({event: 'download_failed', stage, videoId: selection?.videoId, startSeconds: selection?.startSeconds,
+        endSeconds: selection?.endSeconds, cancelled: controller.signal.aborted, headersSent: res.headersSent,
+        responseFinished: res.writableFinished, totalMs: Math.round(performance.now() - started), ...errorDiagnostic(error)});
       if (!res.headersSent && !res.destroyed) next(error);
     } finally {
       res.off('close', onClose);
-      if (clip) await clip.cleanup();
+      if (transferLease) await transferLease.release();
+      if (clip && !retained) await clip.cleanup();
     }
   });
-  app.use(express.static(publicDir, {index:'index.html', fallthrough:true}));
+  app.get('/api/clips/prepared/:token', async (req,res,next) => {
+    let lease;
+    try {
+      lease = preparedClips.acquire(req.params.token);
+      res.set('Cache-Control', 'no-store');
+      await new Promise((resolve, reject) => res.download(lease.clip.filePath, lease.clip.filename, error => error ? reject(error) : resolve()));
+      logger({event: 'prepared_clip_download_complete'});
+    } catch (error) {
+      logger({event: 'prepared_clip_download_failed', ...errorDiagnostic(error)});
+      if (!res.headersSent && !res.destroyed) next(error);
+    } finally {if (lease) await lease.release();}
+  });
+  app.use(express.static(publicDir, {
+    index: 'index.html', fallthrough: true,
+    setHeaders(response, filePath) {
+      const relativePath = path.relative(publicDir, filePath);
+      if (relativePath === 'index.html' || relativePath === path.join('assets', 'app.js')) {
+        // The local build overwrites this filename on restart.
+        response.setHeader('Cache-Control', 'no-store');
+      }
+    },
+  }));
   app.use('/api', (_req,res) => res.status(404).json({error:'API route not found.',code:'NOT_FOUND'}));
   app.use((error,req,res,_next) => {
     if (req.path.startsWith('/api')) {

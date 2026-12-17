@@ -7,9 +7,13 @@ export async function fetchCategoryVideos(categoryId, days, {signal, fetchImpl =
 
 // Each navigation owns its request. A late response cannot replace a newer page.
 export function loadCategoryVideos(categoryId, days, onState, fetchImpl) {
+  return loadDiscoveryRequest(signal => fetchCategoryVideos(categoryId, days, {signal, fetchImpl}), onState);
+}
+
+export function loadDiscoveryRequest(fetchData, onState) {
   const controller = new AbortController();
   onState({loading: true, error: '', data: null});
-  const done = fetchCategoryVideos(categoryId, days, {signal: controller.signal, fetchImpl}).then(
+  const done = fetchData(controller.signal).then(
     data => {if (!controller.signal.aborted) onState({loading: false, error: '', data});},
     error => {if (!controller.signal.aborted) onState({loading: false, error: error.message, data: null});},
   );

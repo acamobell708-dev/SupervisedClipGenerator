@@ -7,6 +7,8 @@ import path from 'node:path';
 import { parseYouTubeVideoId } from '../domain/videoUrl.js';
 import { AppError } from '../utils/AppError.js';
 import { MAX_CLIP_SECONDS } from '../domain/clipDuration.js';
+import { YT_DLP_TRUST_OPTIONS } from './ytDlpOptions.js';
+import { exportProcessError } from './exportProcessError.js';
 
 export function validateClipDownload(input) {
   const videoId = parseYouTubeVideoId(input?.videoId);
@@ -91,11 +93,7 @@ export function runExportProcess(binary, args, { cwd, signal, timeoutMs = 180_00
       if (stoppedError) return reject(stoppedError);
       if (code === 0) return resolve(captureStdout ? stdout : undefined);
       if (errorForExit) return reject(errorForExit(stderr));
-      const missingFfmpeg = /ffmpeg.*(not found|not installed|could not find)/i.test(stderr);
-      reject(new AppError(missingFfmpeg
-        ? 'FFmpeg is unavailable. Install it or set FFMPEG_PATH, then restart the app.'
-        : 'Could not prepare this clip. Update yt-dlp and check that the public video offers MP4 video and audio.',
-      missingFfmpeg ? 503 : 502, 'DOWNLOAD_FAILED'));
+      reject(exportProcessError(binary, stderr));
     });
   });
 }
@@ -145,14 +143,15 @@ export class ClipDownloadService {
       await this.run(this.ffmpegPath, ['-version'], { signal, timeoutMs: 10_000 });
       directory = await mkdtemp(path.join(this.tempRoot, 'clipfoundry-'));
       await this.run(this.binary, [
-        '--ignore-config', '--no-playlist', '--no-cache-dir', '--no-progress', '--quiet',
+        ...YT_DLP_TRUST_OPTIONS,
+        '--ignore-config', '--no-playlist', '--no-cache-dir', '--no-progress',
         '--socket-timeout', '15', '--retries', '2', '--fragment-retries', '2',
         ...(/^ffmpeg(?:\.exe)?$/i.test(this.ffmpegPath) ? [] : ['--ffmpeg-location', this.ffmpegPath]),
         '--download-sections', `*${startSeconds}-${endSeconds}`, '--force-keyframes-at-cuts',
         '-f', 'bv*[ext=mp4][height<=720]+ba[ext=m4a]/b[ext=mp4][height<=720]',
         '--merge-output-format', 'mp4', '-o', 'clip.%(ext)s',
         `https://www.youtube.com/watch?v=${videoId}`,
-      ], { cwd: directory, signal });
+      ], { cwd: directory, signal, errorForExit: stderr => exportProcessError(this.binary, stderr, {sourceDownload: true}) });
       let filePath = path.join(directory, 'clip.mp4');
       let file = await stat(filePath).catch(() => null);
       if (!file?.isFile() || file.size === 0) {

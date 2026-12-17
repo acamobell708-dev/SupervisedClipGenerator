@@ -17,17 +17,18 @@ function elements(node) {
   return [node, ...elements(node.props?.children)];
 }
 
-test('smart clip review exposes the exact speech boundary and disables approval during re-analysis', () => {
+test('smart clip review displays whole-second boundaries and disables approval during re-analysis', () => {
   const card = ClipCard({clip: {id: 'smart', sourceKind: 'replay', rank: 1, startSeconds: 0, endSeconds: 17.52,
     durationSeconds: 17.52, replayIntensityPercent: 90, smartEnding: {originalEndSeconds: 25, boundary: 'sentence'}},
     selected: true, approved: false, approvalDisabled: true});
   const nodes = elements(card);
-  assert.ok(nodes.some(node => node.props?.['aria-label']?.includes('0:17.52')));
+  assert.ok(nodes.some(node => node.props?.['aria-label']?.includes('0:00 to 0:17')));
+  assert.ok(nodes.every(node => !node.props?.['aria-label']?.includes('0:17.52')));
   assert.equal(nodes.find(node => node.props?.className === 'approval-button ').props.disabled, true);
   assert.ok(nodes.some(node => node.props?.className === 'clip-ending-note'));
-  assert.equal(formatClipTime(17.52), '0:17.52');
-  assert.equal(formatClipTime(59.9999), '1:00');
-  assert.equal(formatClipTime(3601.125), '1:00:01.125');
+  assert.equal(formatClipTime(17.52), '0:17');
+  assert.equal(formatClipTime(59.9999), '0:59');
+  assert.equal(formatClipTime(3601.125), '60:01');
 });
 
 test('pending speech checks disable approval and download until the displayed ending is final', () => {

@@ -6,6 +6,7 @@ import { matchingFfprobePath } from './tapeSlowdownService.js';
 import { AppError } from '../utils/AppError.js';
 
 export const INTRO_AUDIO_VOLUME = 1.25;
+export const INTRO_UNDERLYING_VOLUME = 0.2;
 
 const audioExtensions = new Set(['.wav', '.mp3', '.m4a', '.aac', '.ogg', '.flac']);
 const imageExtensions = new Set(['.png', '.jpg', '.jpeg', '.webp']);
@@ -99,7 +100,7 @@ export class IntroService {
       `[base][logo]overlay=(W-w)/2:(H-h)/2:eof_action=pass:repeatlast=0:enable='lt(t,${duration})',format=yuv420p[video]`,
       `[2:a:0]atrim=duration=${duration},asetpts=N/SR/TB,volume=${INTRO_AUDIO_VOLUME},apad,atrim=duration=${media.duration}[intro]`,
       ...(media.hasAudio ? [
-        `[0:a:0]asetpts=PTS-STARTPTS,apad,atrim=duration=${media.duration}[original]`,
+        `[0:a:0]asetpts=PTS-STARTPTS,volume='if(lt(t,${duration}),${INTRO_UNDERLYING_VOLUME},1)':eval=frame,apad,atrim=duration=${media.duration}[original]`,
         '[original][intro]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[mixed]',
       ] : []),
       `[${media.hasAudio ? 'mixed' : 'intro'}]alimiter=limit=0.95:level=0:latency=1[audio]`,
@@ -114,7 +115,7 @@ export class IntroService {
     });
     return {filePath: path.join(directory, 'clip-intro.mp4'), intro: {
       audioId: selection.audio.id, audio: selection.audio.label, imageId: selection.image.id, image: selection.image.label,
-      durationSeconds: duration, volume: INTRO_AUDIO_VOLUME, fadeInSeconds: fadeIn, fadeOutSeconds: fadeOut,
+      durationSeconds: duration, volume: INTRO_AUDIO_VOLUME, underlyingVolumeDuringIntro: INTRO_UNDERLYING_VOLUME, fadeInSeconds: fadeIn, fadeOutSeconds: fadeOut,
     }};
   }
 }

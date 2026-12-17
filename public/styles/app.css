@@ -60,7 +60,7 @@ h1,h2,h3{font-family:'Space Grotesk','DM Sans',sans-serif}
 .discovery-tone-orange{--discovery-tint:#433024;--discovery-accent:#efbc91}
 .discovery-tone-green{--discovery-tint:#1e3b35;--discovery-accent:#9edbc4}
 .discovery-category-icon{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:9px;background:#ffffff09;color:var(--discovery-accent);font-size:25px;margin-bottom:16px}
-.discovery-category h4,.discovery-trend h4{margin:0;font-size:14px;font-weight:600}
+.discovery-category h4{margin:0;font-size:14px;font-weight:600}
 .discovery-category p{font-size:11px;color:#a4adc1;margin-top:6px;line-height:1.5}
 .discovery-category:hover{border-color:#a99bff}
 .category-page{padding:24px 0}
@@ -85,27 +85,12 @@ h1,h2,h3{font-family:'Space Grotesk','DM Sans',sans-serif}
 .category-table a{color:#c4baff}
 .category-table a:hover{text-decoration:underline}
 @media(max-width:760px){.category-page-heading{flex-direction:column;align-items:flex-start}.category-page h1{font-size:25px}.category-period{width:100%}}
-.discovery-trends{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-.discovery-trend{min-width:0;border:1px solid #2b2f40;border-radius:10px;overflow:hidden;background:#171b28}
-.discovery-trend-art{height:150px;position:relative;display:grid;place-items:center;background:radial-gradient(ellipse at 60% 70%,var(--discovery-tint),#131823);color:var(--discovery-accent)}
-.discovery-trend-art>span[aria-hidden]{font-size:64px;opacity:.65}
-.discovery-sample-label{position:absolute;top:12px;left:12px;color:#bec3d2;font-size:9px;letter-spacing:.1em}
-.discovery-trend-number{position:absolute;bottom:12px;right:14px;font-family:'Space Grotesk',sans-serif;font-size:24px;opacity:.5}
-.discovery-trend-copy{padding:15px}
-.discovery-trend-copy p{color:#b4a7ff;font-size:10px;margin-bottom:7px}
-.discovery-trend-copy>span{display:block;color:#959db0;font-size:11px;margin-top:8px;line-height:1.5}
 .discovery-popular{margin-top:28px;border:1px solid #3b3553;border-radius:12px;padding:24px;background:linear-gradient(115deg,#211d33,#151a27)}
 .discovery-popular h3{font-size:22px;letter-spacing:-.03em;margin-top:7px}
 .discovery-topic-search{display:flex;gap:8px;margin-top:18px}
 .discovery-popular .discovery-search-note{font-size:11px;color:#959db0;margin-top:9px}
 @media(max-width:760px){
   .discovery-heading h2{font-size:25px}
-  .discovery-trends{grid-template-columns:1fr}
-  .discovery-trend{display:grid;grid-template-columns:120px minmax(0,1fr)}
-  .discovery-trend-art{height:100%;min-height:120px}
-  .discovery-sample-label{font-size:7px;left:8px;top:10px}
-  .discovery-trend-art>span[aria-hidden]{font-size:40px}
-  .discovery-trend-number{font-size:16px}
 }
 @media(max-width:480px){
   .discovery-heading{flex-direction:column;gap:10px}
@@ -194,6 +179,7 @@ h1,h2,h3{font-family:'Space Grotesk','DM Sans',sans-serif}
 .download-cancel{margin-top:7px}
 .download-message{font-size:12px;line-height:1.5;color:#c8bfff;margin-top:7px;overflow-wrap:anywhere}
 .download-message--error{color:#ffbabb}
+.direct-download-button{display:inline-flex;align-items:center;justify-content:center;padding:12px 18px;margin:16px 0 10px;line-height:1.5;max-width:100%;text-align:center}
 .batch-download-actions{margin-top:12px;padding-top:12px;border-top:1px solid #2d3142}
 .batch-download-actions .primary-button{min-height:40px;white-space:normal;text-align:center;line-height:1.5;padding:8px 12px;width:100%}
 .batch-download-actions p{font-size:11px;color:#a3acc0;line-height:1.5;margin-top:6px}
@@ -274,3 +260,14 @@ h1,h2,h3{font-family:'Space Grotesk','DM Sans',sans-serif}
 .clip-title-panel--error .clip-title-status{color:#f1b4c2}
 
 .ai-budget-note{margin:6px 0 9px;font-size:11px;line-height:1.5;color:#a8adc1}
+
+.youtube-upload{margin-top:12px}
+.youtube-upload-panel{display:grid;gap:10px;margin-top:10px;padding:12px;border:1px solid #2d3142;border-radius:8px;font-size:12px;line-height:1.5}
+.youtube-upload-panel form,.youtube-upload-panel label{display:grid;gap:6px}
+.youtube-upload-panel form{gap:10px}
+.youtube-upload-panel textarea,.youtube-upload-panel select{width:100%;padding:7px;color:inherit;background:#1d2030;border:1px solid #41445b;border-radius:6px;font:inherit}
+.youtube-upload-panel .primary-button{padding:9px 12px;min-height:38px;white-space:normal}
+.youtube-upload-panel ol,.youtube-upload-panel ul{margin:4px 0;padding-left:20px}
+.youtube-upload-panel a:not(.outline-button){color:#b6b9ff;text-decoration:underline}
+.youtube-channel{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.youtube-job{border-bottom:1px solid #2d3142;padding-bottom:10px}

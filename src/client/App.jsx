@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { YouTubeUploadPanel } from './YouTubeUploadPanel.jsx';
 import { ClipCard } from './ClipCard.jsx';
 import { PreviewPane } from './PreviewPane.jsx';
 import { VideoDiscovery } from './VideoDiscovery.jsx';
 import { CategoryPage } from './CategoryPage.jsx';
+import { KeywordSearchPage } from './KeywordSearchPage.jsx';
+import { searchFromHash } from '../domain/videoSearch.js';
 import { SponsorFilterStatus } from './SponsorFilterStatus.jsx';
 import { clipVideoFromHash } from './clipNavigation.js';
 import { categoryFromHash } from '../domain/videoCategories.js';
@@ -49,12 +52,14 @@ export function App() {
     window.addEventListener('hashchange', onNavigate);
     return () => window.removeEventListener('hashchange', onNavigate);
   }, []);
+  const search = searchFromHash(hash);
+  if (search) return <ClipWorkspace key={hash} search={search}/>;
   const category = categoryFromHash(hash);
   const video = clipVideoFromHash(hash);
   return <ClipWorkspace key={category?.id || video?.id || 'home'} category={category} initialVideo={video}/>;
 }
 
-export function ClipWorkspace({category = null, initialVideo = null}) {
+export function ClipWorkspace({category = null, initialVideo = null, search = null}) {
   const [url, setUrl] = useState(initialVideo?.url || '');
   const analysisController = useRef(null);
   useEffect(() => {
@@ -144,12 +149,12 @@ export function ClipWorkspace({category = null, initialVideo = null}) {
     downloadController.current = controller;
     setDownload({busy: true, message: `Preparing ${range}${subtitles ? ' with local white subtitles' : ' as MP4'}${tapeSlowdown ? ' and tape slowdown' : ''}${shorts ? ' in Shorts 9:16' : ''}${backgroundMusic ? ' with random background music' : ''}…`, error: false});
     try {
-      const blob = await fetchClipBlob(selection.videoId, clip, controller.signal, {subtitles, tapeSlowdown, shorts, lowerVideo, lowerVideoId, backgroundMusic, intro, ...(aiTitles && titles[clip.id] ? {title: titles[clip.id]} : {})});
+      const blob = await fetchClipBlob(selection.videoId, clip, controller.signal, {recovery: true, subtitles, tapeSlowdown, shorts, lowerVideo, lowerVideoId, backgroundMusic, intro, ...(aiTitles && titles[clip.id] ? {title: titles[clip.id]} : {})});
       saveDownload(blob, `test-clip-${selection.videoId}-${selection.startSeconds}-${selection.endSeconds}${subtitles ? '-subtitled' : ''}${tapeSlowdown ? '-tape' : ''}${shorts ? '-shorts' : ''}${lowerVideo ? '-lower' : ''}${backgroundMusic ? '-music' : ''}${intro ? '-intro' : ''}.mp4`);
       setDownload({busy: false, message: `${range} is ready. Check your browser downloads.`, error: false});
     } catch (err) {
       const cancelled = err.name === 'AbortError';
-      setDownload({busy: false, message: cancelled ? 'Download cancelled.' : err.message, error: !cancelled});
+      setDownload({busy: false, message: cancelled ? 'Download cancelled.' : err.message, error: !cancelled, downloadUrl: err.downloadUrl});
     } finally {
       downloadController.current = null;
     }
@@ -164,7 +169,7 @@ export function ClipWorkspace({category = null, initialVideo = null}) {
     const count = getReviewClips(result).filter(clip => batchApprovals.has(clip.id)).length;
     setDownload({busy: true, mode: 'batch', message: `Preparing ${count} approved clips…`, error: false});
     try {
-      const archive = await prepareApprovedDownload({result, approved: batchApprovals, signal: controller.signal, subtitles, tapeSlowdown, shorts, lowerVideo, lowerVideoId, backgroundMusic, intro, titles: aiTitles ? titles : {},
+      const archive = await prepareApprovedDownload({result, approved: batchApprovals, signal: controller.signal, fetchClip: (videoId, clip, signal, options) => fetchClipBlob(videoId, clip, signal, {...options, recovery: true}), subtitles, tapeSlowdown, shorts, lowerVideo, lowerVideoId, backgroundMusic, intro, titles: aiTitles ? titles : {},
         onProgress: ({index, total, clip, packing}) => setDownload({busy: true, mode: 'batch', error: false,
           message: packing ? 'Packing approved clips into a ZIP…' : `Preparing clip ${index} of ${total}: ${formatClipTime(clip.startSeconds)}–${formatClipTime(clip.endSeconds)}${subtitles ? ' with local subtitles' : ''}${tapeSlowdown ? ' and tape slowdown' : ''}${shorts ? ' in Shorts 9:16' : ''}${backgroundMusic ? ' with random background music' : ''}…`,
         }),
@@ -173,7 +178,7 @@ export function ClipWorkspace({category = null, initialVideo = null}) {
       setDownload({busy: false, message: `${count} approved clips are ready in one ZIP. Check your browser downloads.`, error: false});
     } catch (err) {
       const cancelled = err.name === 'AbortError';
-      setDownload({busy: false, message: cancelled ? 'Batch download cancelled.' : `Batch download stopped: ${err.message}`, error: !cancelled});
+      setDownload({busy: false, message: cancelled ? 'Batch download cancelled.' : `Batch download stopped: ${err.message}`, error: !cancelled, downloadUrl: err.downloadUrl});
     } finally {
       downloadController.current = null;
     }
@@ -274,8 +279,9 @@ export function ClipWorkspace({category = null, initialVideo = null}) {
     </header>
 
     <main className="main-container">
+      {search && <KeywordSearchPage search={search}/>}
       {category && <CategoryPage key={category.id} category={category}/>}
-      {!category && <>
+      {!category && !search && <>
       <section className="hero">
         {initialVideo ? <div className="hero-heading"><a className="demo-link" href="#/">← Back to discovery</a><h1>Clip workspace</h1></div> : <>
         <div className="hero-heading"><h1>Analyse individual video here</h1><p>Place valid URL in box below</p></div>
@@ -342,8 +348,15 @@ export function ClipWorkspace({category = null, initialVideo = null}) {
               </div>
               <label className="export-option" title="Cycle intro audios from docs/intro and show the centred logo with short fades while the clip continues underneath"><input type="checkbox" checked={intro} disabled={download.busy} onChange={event => setIntro(event.target.checked)}/><span>Intro · random audio + logo</span></label>
               <p className="ai-budget-note">docs/intro · Logo lasts for the intro audio · Clip keeps playing underneath.</p>
-              <div className="batch-download-actions"><button type="button" className="primary-button" onClick={downloadApproved} disabled={!approved.size || loading || download.busy || titleBusy || (aiTitles && [...approved].some(id => !titles[id])) || result.status === 'demo'}>{download.busy && download.mode === 'batch' ? <><span className="spinner"/> Preparing batch…</> : <>Batch upload (download ZIP) · {approved.size} approved ↓</>}</button><p>Current action: download all approved clips as one ZIP.</p></div>
+              <div className="batch-download-actions"><button type="button" className="primary-button" onClick={downloadApproved} disabled={!approved.size || loading || download.busy || titleBusy || (aiTitles && [...approved].some(id => !titles[id])) || result.status === 'demo'}>{download.busy && download.mode === 'batch' ? <><span className="spinner"/> Preparing batch…</> : <>Batch download (ZIP) · {approved.size} approved ↓</>}</button><p>Current action: download all approved clips as one ZIP.</p></div>
+              <YouTubeUploadPanel key={result.video.id}
+                clips={getReviewClips(result).filter(clip => approved.has(clip.id) && !needsEndingCheck(clip)).map(clip => ({
+                  videoId: result.video.id, startSeconds: clip.startSeconds, endSeconds: clip.endSeconds, title: titles[clip.id],
+                }))}
+                effects={{subtitles, tapeSlowdown, shorts, lowerVideo, lowerVideoId, backgroundMusic, intro}}
+                disabled={loading || download.busy || titleBusy || result.status === 'demo'}/>
               {download.busy && <button type="button" className="demo-link download-cancel" onClick={() => downloadController.current?.abort()}>Cancel download</button>}
+              {download.downloadUrl && <a className="outline-button direct-download-button" href={download.downloadUrl} download>Download prepared MP4 directly ↓</a>}
               {download.message && <p className={download.error ? 'download-message download-message--error' : 'download-message'} role={download.error ? 'alert' : 'status'}>{download.message}</p>}
             </div>
           </section></aside>
@@ -351,6 +364,6 @@ export function ClipWorkspace({category = null, initialVideo = null}) {
       </>}
       </>}
     </main>
-    <footer className="footer"><span>CLIPFOUNDRY <span>·</span> LOCAL-FIRST CREATOR TOOLS</span><span>Local subtitles & clips · Optional AI titles · No uploads</span></footer>
+    <footer className="footer"><span>CLIPFOUNDRY <span>·</span> LOCAL-FIRST CREATOR TOOLS</span><span>Local subtitles & clips · Optional AI titles</span></footer>
   </div>;
 }

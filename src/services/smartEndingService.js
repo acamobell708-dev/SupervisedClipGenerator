@@ -9,6 +9,7 @@ import { scoreWindow } from '../domain/heatmapRanker.js';
 import { withDeadline } from '../utils/asyncWork.js';
 import { AppError } from '../utils/AppError.js';
 import { nextExcludedStart } from '../domain/clipExclusions.js';
+import { errorDiagnostic } from '../utils/errorDiagnostic.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -72,6 +73,7 @@ export class SmartEndingService {
     context.busy = true;
     const started = performance.now();
     const timings = {};
+    let failureStage = 'decision-cache';
     let decision;
     try {
       decision = await withDeadline(async phaseSignal => {
@@ -81,21 +83,28 @@ export class SmartEndingService {
         const start = Math.max(context.clip.startSeconds, suggested - 8);
         const end = Math.min(context.clip.smartEnding.analysisEndSeconds, suggested + 4);
         let stage = performance.now();
+        failureStage = 'audio-acquisition';
         const excerpt = await this.audioService.acquire(context.videoId, start, end, {signal: phaseSignal});
         Object.assign(timings, {audioMs: Math.round(performance.now() - stage), audioCacheHit: excerpt.cached});
+        failureStage = 'temporary-directory';
         const directory = await mkdtemp(path.join(tmpdir(), 'clip-refine-'));
         try {
           stage = performance.now();
+          failureStage = 'transcription';
           const transcript = await this.subtitleService.transcribe({filePath: excerpt.filePath, directory, signal: phaseSignal});
           timings.transcriptionMs = Math.round(performance.now() - stage);
+          failureStage = 'speech-alignment';
           const offset = excerpt.startSeconds - context.clip.startSeconds;
           const words = transcript.words.map(word => ({...word, start: word.start + offset, end: word.end + offset}));
           return {...snapSmartEnding(context.clip, words, context.maximumEndSeconds), status: 'complete'};
         } finally {
-          if (path.dirname(directory) === tmpdir() && path.basename(directory).startsWith('clip-refine-')) await rm(directory, {recursive: true, force: true, maxRetries: 3});
+          try {
+            if (path.dirname(directory) === tmpdir() && path.basename(directory).startsWith('clip-refine-')) await rm(directory, {recursive: true, force: true, maxRetries: 3});
+          } catch (error) {failureStage = 'temporary-cleanup'; throw error;}
         }
       }, this.timeoutMs, {signal, code: 'ENDING_CHECK_TIMEOUT', message: 'The ending check reached its time budget.'});
       if (!timings.decisionCacheHit) {
+        failureStage = 'decision-cache-write';
         await mkdir(this.cacheRoot, {recursive: true});
         const temporary = path.join(this.cacheRoot, `${context.key}.${randomUUID()}.tmp`);
         await writeFile(temporary, JSON.stringify(decision));
@@ -103,6 +112,8 @@ export class SmartEndingService {
       }
     } catch (error) {
       if (signal?.aborted) throw error;
+      this.logger({event: 'ending_check_failed', videoId: context.videoId, startSeconds: context.clip.startSeconds,
+        stage: failureStage, ...errorDiagnostic(error)});
       decision = {...context.clip.smartEnding, status: 'estimated', boundary: 'speech-unavailable',
         warning: error.code === 'ENDING_CHECK_TIMEOUT' ? 'Speech check timed out; the replay-interest ending was kept.'
           : 'Speech check unavailable; the replay-interest ending was kept. Check local subtitle setup if needed.'};

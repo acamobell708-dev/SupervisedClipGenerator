@@ -24,6 +24,10 @@ export const config = Object.freeze({
   commentTimeoutMs: integerEnv(process.env.COMMENT_TIMEOUT_MS, 6000, 500, 8000),
   commentFetchTimeoutMs: integerEnv(process.env.COMMENT_FETCH_TIMEOUT_MS, 45000, 1000, 60000),
   endingCheckTimeoutMs: integerEnv(process.env.ENDING_CHECK_TIMEOUT_MS, 25000, 1000, 28000),
+  googleOAuthClientId: process.env.GOOGLE_OAUTH_CLIENT_ID?.trim(),
+  googleOAuthClientSecret: process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim(),
+  googleOAuthRedirectUri: process.env.GOOGLE_OAUTH_REDIRECT_URI?.trim(),
+  sessionSecret: process.env.SESSION_SECRET?.trim(),
   youtubeApiKey: process.env.YOUTUBE_API_KEY?.trim() || '',
   commentSampleLimit: integerEnv(process.env.COMMENT_SAMPLE_LIMIT, 100, 10, 200),
 });

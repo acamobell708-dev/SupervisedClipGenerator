@@ -66,8 +66,10 @@ for (const hasAudio of [true, false]) {
     assert.match(graph, /enable='lt\(t,3\)'/);
     assert.match(graph, /\[2:a:0\]atrim=duration=3.*apad,atrim=duration=12/);
     assert.equal(graph.includes('amix=inputs=2'), hasAudio);
+    assert.equal(graph.includes("volume='if(lt(t,3),0.2,1)':eval=frame"), hasAudio);
     assert.equal(rendered.intro.durationSeconds, 3);
     assert.equal(rendered.intro.volume, 1.25);
+    assert.equal(rendered.intro.underlyingVolumeDuringIntro, 0.2);
     assert.match(graph, /volume=1\.25,apad/);
     assert.doesNotMatch(JSON.stringify(rendered.intro), /filePath/);
   });

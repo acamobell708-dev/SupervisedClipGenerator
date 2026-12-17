@@ -1,4 +1,5 @@
-export const CATEGORY_MIN_DURATION_SECONDS = 90;
+export const CATEGORY_MIN_DURATION_SECONDS = 180;
+export const CATEGORY_MIN_DURATION_LABEL = `${CATEGORY_MIN_DURATION_SECONDS / 60} minutes`;
 
 export function parseVideoDuration(value) {
   if (typeof value !== 'string' || value.endsWith('T')) return null;

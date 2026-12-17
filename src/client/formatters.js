@@ -9,9 +9,8 @@ export function formatCount(value) {
   return value == null ? '—' : new Intl.NumberFormat('en-GB', {notation: 'compact', maximumFractionDigits:1}).format(value);
 }
 
-// Preserve reviewed speech-boundary precision, including carries across minutes.
+// Display whole seconds like the YouTube preview. Keep the source timestamps for export.
 export function formatClipTime(seconds) {
-  const milliseconds = Math.max(0, Math.round(seconds * 1000));
-  const fraction = milliseconds % 1000;
-  return `${formatTime(Math.floor(milliseconds / 1000))}${fraction ? `.${String(fraction).padStart(3, '0').replace(/0+$/, '')}` : ''}`;
+  const total = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }

@@ -2,11 +2,11 @@ import { selectionManifest } from './reviewClips.js';
 import { SHORTS_DIMENSIONS, SHORTS_FOREGROUND_ZOOM } from '../domain/shortsLayout.js';
 import { TAPE_START_FRACTION, TAPE_END_SPEED } from '../domain/tapeSlowdown.js';
 
-export async function fetchClipBlob(videoId, clip, signal, {subtitles = false, tapeSlowdown = false, shorts = false, lowerVideo = false, lowerVideoId = 'random', backgroundMusic = false, intro = false, title, onMetadata, onMusicMetadata, onIntroMetadata} = {}) {
+export async function fetchClipBlob(videoId, clip, signal, {subtitles = false, tapeSlowdown = false, shorts = false, lowerVideo = false, lowerVideoId = 'random', backgroundMusic = false, intro = false, title, recovery = false, onMetadata, onMusicMetadata, onIntroMetadata} = {}) {
   let response;
   try {
     response = await fetch('/api/clips/download', {
-    method: 'POST', headers: {'Content-Type': 'application/json'}, signal,
+    method: 'POST', headers: {'Content-Type': 'application/json', ...(recovery ? {'X-Clip-Recovery': 'true'} : {})}, signal,
     body: JSON.stringify({videoId, ...(title ? {title} : {}), startSeconds: clip.startSeconds, endSeconds: clip.endSeconds,
       ...(subtitles ? {subtitles: true} : {}), ...(tapeSlowdown ? {tapeSlowdown: true} : {}), ...(shorts || lowerVideo ? {shorts: true} : {}),
       ...(lowerVideo ? {lowerVideo: true, lowerVideoId} : {}), ...(backgroundMusic ? {backgroundMusic: true} : {}), ...(intro ? {intro: true} : {})}),
@@ -19,20 +19,31 @@ export async function fetchClipBlob(videoId, clip, signal, {subtitles = false, t
     const data = await response.json().catch(() => ({}));
     throw new Error(data.error || 'Unable to download this clip. Please retry.');
   }
+  const recoveryUrl = response.headers?.get('X-Clip-Recovery-URL');
+  const transferError = message => {
+    const error = new Error(message);
+    if (/^\/api\/clips\/prepared\/[a-f0-9-]{36}$/.test(recoveryUrl || '')) {
+      error.downloadUrl = recoveryUrl;
+      error.message += ' The prepared MP4 is available using the direct download link below for up to five minutes.';
+    }
+    return error;
+  };
   let blob;
   try {blob = await response.blob();}
   catch (error) {
     if (signal?.aborted || error.name === 'AbortError') throw error;
-    throw new Error('The connection was lost while receiving the clip. Check the app terminal for errors, confirm the server is running, then retry the download.');
+    throw transferError('The browser could not read the clip response.');
   }
-  if (!blob.size) throw new Error('The downloaded clip was empty. Please retry.');
+  if (!blob.size) throw transferError('The downloaded clip was empty. Please retry.');
+  const expectedBytes = Number(response.headers?.get('Content-Length'));
+  if (expectedBytes > 0 && blob.size !== expectedBytes) throw transferError('The clip transfer was incomplete. Please retry the download.');
   const metadata = response.headers?.get('X-Lower-Video');
   if (metadata && onMetadata) onMetadata(JSON.parse(decodeURIComponent(metadata)));
   const musicMetadata = response.headers?.get('X-Background-Music');
   if (musicMetadata && onMusicMetadata) onMusicMetadata(JSON.parse(decodeURIComponent(musicMetadata)));
   const introMetadata = response.headers?.get('X-Clip-Intro');
   if (introMetadata && onIntroMetadata) onIntroMetadata(JSON.parse(decodeURIComponent(introMetadata)));
-  return blob;
+  return blob.type === 'video/mp4' ? blob : new Blob([blob], {type: 'video/mp4'});
 }
 
 const crcTable = Array.from({length: 256}, (_, value) => {

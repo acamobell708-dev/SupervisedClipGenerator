@@ -1,5 +1,6 @@
 import { AppError } from '../utils/AppError.js';
 import { runExportProcess } from './clipDownloadService.js';
+import { YT_DLP_TRUST_OPTIONS } from './ytDlpOptions.js';
 
 export class YtDlpClient {
   constructor({binary = 'yt-dlp', timeoutMs = 22000, run = runExportProcess, cacheTtlMs = 300000} = {}) {
@@ -7,7 +8,7 @@ export class YtDlpClient {
     this.cache = new Map();
   }
   async execute(args, {signal, timeoutMs = this.timeoutMs} = {}) {
-    const output = await this.run(this.binary, ['--socket-timeout', '8', '--retries', '0', ...args], {
+    const output = await this.run(this.binary, ['--socket-timeout', '8', '--retries', '0', ...args, ...YT_DLP_TRUST_OPTIONS], {
       signal, timeoutMs, captureStdout: true, maxStdoutBytes: 12 * 1024 * 1024,
       missingMessage: 'yt-dlp is unavailable. Check YT_DLP_PATH or install yt-dlp.',
       timeoutMessage: 'YouTube discovery timed out. Please retry.',

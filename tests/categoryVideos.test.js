@@ -118,13 +118,13 @@ test('discovery excludes non-English and unknown audio even when titles are Engl
 });
 
 
-test('category discovery excludes videos up to ninety seconds and unknown durations before ranking', async () => {
-  const durations = ['PT59S', 'PT1M', 'PT1M29S', 'PT1M30S', 'PT1M31S', 'PT3M', undefined, 'broken'];
+test('category discovery excludes videos up to three minutes and unknown durations before ranking', async () => {
+  const durations = ['PT59S', 'PT1M30S', 'PT2M59S', 'PT3M', 'PT3M1S', 'PT4M', undefined, 'broken'];
   const items = durations.map((duration, index) => ({...video(String(index).repeat(11), 2, 1000), contentDetails: {duration}}));
   const service = new CategoryVideosService({apiKey: 'key', now: () => now, fetchImpl: async url => json(
     url.pathname.endsWith('/search') ? items.map(item => ({id: {videoId: item.id}})) : items,
   )});
   const result = await service.list('gaming', '7');
   assert.deepEqual(result.videos.map(item => item.id), ['44444444444', '55555555555']);
-  assert.equal(result.minimumDurationSecondsExclusive, 90);
+  assert.equal(result.minimumDurationSecondsExclusive, 180);
 });

@@ -44,6 +44,9 @@ test('export uses exact selected range and canonical URL, returns MP4, and remov
   assert.deepEqual(calls[0].args, ['-version']);
   assert.equal(calls[1].args[calls[1].args.indexOf('--download-sections') + 1], '*70.5-80.5');
   assert.ok(calls[1].args.includes('--ignore-config'));
+  assert.equal(calls[1].args[calls[1].args.indexOf('--compat-options') + 1], 'no-certifi');
+  assert.ok(!calls[1].args.includes('--quiet'));
+  assert.ok(!calls[1].args.includes('--no-check-certificates'));
   assert.ok(calls[1].args.includes('--force-keyframes-at-cuts'));
   assert.ok(!calls[1].args.includes('--ffmpeg-location'));
   assert.equal(calls[1].args.at(-1), 'https://www.youtube.com/watch?v=M7lc1UVf-VE');
@@ -100,7 +103,7 @@ async function api(t, downloadService) {
   });
 }
 
-test('download API sends an MP4 attachment and cleans files after transmission', async t => {
+test('download API sends binary bytes for the fetch client and cleans files after transmission', async t => {
   const root = await tempRoot(t);
   const exporter = new ClipDownloadService({tempRoot: root, run: async (binary, _args, options) => {
     if (binary === 'yt-dlp') await writeFile(path.join(options.cwd, 'clip.mp4'), fakeMp4);
@@ -113,8 +116,9 @@ test('download API sends an MP4 attachment and cleans files after transmission',
   }});
   const response = await post(selection);
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get('content-type'), 'video/mp4');
-  assert.match(response.headers.get('content-disposition'), /attachment; filename="?test-clip-M7lc1UVf-VE-70\.5-80\.5\.mp4"?$/);
+  assert.equal(response.headers.get('content-type'), 'application/octet-stream');
+  assert.equal(response.headers.get('content-disposition'), null);
+  assert.equal(response.headers.get('content-length'), String(fakeMp4.length));
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), fakeMp4);
   await cleanupDone;
